@@ -108,6 +108,11 @@
 	import { createTemporaryChatId, isSavedChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { canUseTemporaryChats } from '$lib/utils/settings-access';
 	import { resolveLocalizedModelPromptSuggestions } from '$lib/utils/localizedContent';
+	import {
+		compactionLimits,
+		pickedCompactionThreshold,
+		type CompactionLimits
+	} from '$lib/utils/compaction';
 	import { resumeTemporaryChat } from '$lib/apis';
 	import {
 		applyResponseStreamEvent,
@@ -430,13 +435,19 @@
 	const getContextThreshold = (
 		modelId: string | undefined,
 		models: Model[],
-		params: { compact_token_threshold?: unknown }
+		params: { compact_token_threshold?: unknown },
+		picks: Record<string, any> | undefined,
+		limits: CompactionLimits | null
 	) => {
 		const model = models.find((item) => item.id === modelId);
+		// A pick in the compaction menu wins, as it does on the server (main.py process_chat).
+		const picked = pickedCompactionThreshold(model, picks?.[modelId ?? ''], limits);
+		if (picked) return picked;
 		const threshold = Number(
 			model?.info?.params?.compact_token_threshold ?? params?.compact_token_threshold
 		);
-		return Number.isFinite(threshold) && threshold > 0 ? threshold : null;
+		if (!Number.isFinite(threshold) || threshold <= 0) return null;
+		return limits ? Math.min(threshold, limits.cap) : threshold;
 	};
 
 	const getContextUsage = (
@@ -495,7 +506,9 @@
 		? (getContextThreshold(
 				atSelectedModel?.id ?? selectedModels.find((id) => id),
 				$models ?? [],
-				params
+				params,
+				$settings?.params?.model_controls,
+				compactionLimits($config?.features)
 			) ??
 			serverContextUsage?.threshold ??
 			null)

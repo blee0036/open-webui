@@ -466,7 +466,7 @@ async def test_file_import_requires_current_access_and_explicit_publication(monk
 
     import aiohttp
     from open_webui.models.files import File
-    from open_webui.utils import terminals, tether
+    from open_webui.utils import machines
     from open_webui.utils.access_control.files import has_access_to_file
 
     monkeypatch.setattr(projects, 'publish_event', AsyncMock())
@@ -510,21 +510,21 @@ async def test_file_import_requires_current_access_and_explicit_publication(monk
     await site.start()
     port = site._server.sockets[0].getsockname()[1]
     monkeypatch.setattr(
-        terminals, 'resolve_terminal_connection', AsyncMock(return_value=({'url': f'http://127.0.0.1:{port}'}, {}, {}))
+        machines, 'resolve_machine_connection', AsyncMock(return_value=({'url': f'http://127.0.0.1:{port}'}, {}, {}))
     )
-    monkeypatch.setattr(tether, 'get_terminal_client', lambda *args, **kwargs: aiohttp.ClientSession())
+    monkeypatch.setattr(machines, 'get_machine_client', lambda *args, **kwargs: aiohttp.ClientSession())
     try:
-        result = await terminals.get_terminal_json(
-            request(), reader, {'terminal_id': 'managed'}, '/files/upload', file={'id': 'input', 'name': 'input.csv'}
+        result = await machines.get_machine_json(
+            request(), reader, {'machine_id': 'managed'}, '/files/upload', file={'id': 'input', 'name': 'input.csv'}
         )
         assert result['path'] == '/home/user/input.csv' and uploaded == [b'value\n42\n']
         await projects.unpublish_file(project.id, 'input', author)
         assert not await has_access_to_file('input', 'read', reader)
         assert (
-            await terminals.get_terminal_json(
+            await machines.get_machine_json(
                 request(),
                 reader,
-                {'terminal_id': 'managed'},
+                {'machine_id': 'managed'},
                 '/files/upload',
                 file={'id': 'input', 'name': 'input.csv'},
             )

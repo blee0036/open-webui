@@ -11,8 +11,12 @@ accepts. Model controls set in the model editor replace the preset.
 import re
 
 from open_webui.env import ENABLE_REASONING_PRESETS
+from open_webui.utils.compaction_presets import CONTROL_KEY as COMPACTION_KEY
+from open_webui.utils.compaction_presets import compaction_control, compaction_i18n
 
 CONTROL_KEY = 'reasoning_effort'
+# Every key the built-in controls can add; the compaction menu is defined in utils/compaction_presets.py.
+PRESET_KEYS = (CONTROL_KEY, COMPACTION_KEY)
 
 _LABELS = {
     'minimal': ('Minimal', '最低'),
@@ -67,28 +71,28 @@ def preset_levels(model_id: str | None) -> list[str] | None:
 
 
 def preset_controls(*model_ids: str | None) -> dict:
-    """Full controls (with params) for the first id that matches a family, else {}."""
+    """Full built-in controls (with params) for the first id that matches each family table, else {}."""
+    controls = {}
     for model_id in model_ids:
         levels = preset_levels(model_id)
         if levels:
-            return {
-                CONTROL_KEY: {
-                    'label': 'Reasoning effort',
-                    'default': None,
-                    'options': {
-                        level: {'label': _LABELS[level][0], 'params': {'reasoning_effort': level}} for level in levels
-                    },
-                }
+            controls[CONTROL_KEY] = {
+                'label': 'Reasoning effort',
+                'default': None,
+                'options': {
+                    level: {'label': _LABELS[level][0], 'params': {'reasoning_effort': level}} for level in levels
+                },
             }
-    return {}
+            break
+    return {**controls, **compaction_control(*model_ids)}
 
 
 def preset_i18n(controls: dict) -> dict:
     """zh-CN labels in the shape localizeModelControls reads from info.meta.i18n."""
+    labels = dict(compaction_i18n(controls).get('zh-CN') or {})
     control = controls.get(CONTROL_KEY)
-    if not control:
-        return {}
-    labels = {f'model_controls.{CONTROL_KEY}.label': '思考强度'}
-    for level in control['options']:
-        labels[f'model_controls.{CONTROL_KEY}.options.{level}.label'] = _LABELS[level][1]
-    return {'zh-CN': labels}
+    if control:
+        labels[f'model_controls.{CONTROL_KEY}.label'] = '思考强度'
+        for level in control['options']:
+            labels[f'model_controls.{CONTROL_KEY}.options.{level}.label'] = _LABELS[level][1]
+    return {'zh-CN': labels} if labels else {}

@@ -54,6 +54,7 @@ from open_webui.utils.payload import (
 )
 from open_webui.utils.response import convert_responses_usage_to_chat_completions, get_responses_finish_reason
 from open_webui.utils.quota_transport import model_request
+from open_webui.utils.request_dump import dump_llm_request
 from open_webui.utils.session_pool import (
     cleanup_response,
     get_client_timeout,
@@ -1648,6 +1649,7 @@ async def generate_chat_completion(
         payload.pop('stream_options', None)
 
     payload = JSONCodec.dumps(payload)
+    dump_llm_request(payload, metadata)
 
     r = None
     streaming = False

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getContext, tick } from 'svelte';
-	import { mobile, settings, user, type Model } from '$lib/stores';
+	import { config, mobile, settings, user, type Model } from '$lib/stores';
 	import Controls from '../Controls/Controls.svelte';
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
@@ -17,6 +17,14 @@
 	import Knobs from '$lib/components/icons/Knobs.svelte';
 	import LightBulb from '$lib/components/icons/LightBulb.svelte';
 	import { localizeModelControls, resolveLocalizedModelName } from '$lib/utils/localizedContent';
+	import {
+		COMPACTION_KEY,
+		compactionLimits,
+		defaultCompactionThreshold,
+		formatTokenCount,
+		usableCompactionControl,
+		type CompactionLimits
+	} from '$lib/utils/compaction';
 	import { getChatContext } from '$lib/components/chat/context';
 
 	const { models } = getChatContext();
@@ -65,11 +73,27 @@
 		? localizeModelControls(effortModel, $i18n.language)[EFFORT_KEY]
 		: null;
 	$: effortChoice = effortModel ? modelControls[effortModel.id]?.[EFFORT_KEY] : undefined;
+	// The built-in compaction menu (backend utils/compaction_presets.py) only shows while
+	// compaction is on, without picks above the administrator's cap.
+	$: compaction = compactionLimits($config?.features);
+	const menuControls = (model: Model, language: string, limits: CompactionLimits | null) => {
+		const { [COMPACTION_KEY]: compactionControl, ...controls } = localizeModelControls(
+			model,
+			language
+		);
+		const usable = usableCompactionControl(compactionControl, limits);
+		return usable ? { ...controls, [COMPACTION_KEY]: usable } : controls;
+	};
+	// What "Default" stands for: the default option, or for compaction the threshold that applies.
+	const defaultLabel = (key: string, control: ModelControl, limits: CompactionLimits | null) =>
+		key === COMPACTION_KEY && limits
+			? formatTokenCount(defaultCompactionThreshold(control, limits))
+			: control.options[control.default ?? '']?.label;
 	// Controls left for the model controls menu, keyed by model id.
 	$: menuEntries = Object.fromEntries(
 		available.map((model) => [
 			model.id,
-			Object.entries(localizeModelControls(model, $i18n.language)).filter(
+			Object.entries(menuControls(model, $i18n.language, compaction)).filter(
 				([key]) => !(effortModel && model.id === effortModel.id && key === EFFORT_KEY)
 			)
 		])
@@ -108,8 +132,11 @@
 {#snippet summary(model: Model, key: string, control: ModelControl)}
 	<span class="min-w-0 flex-1 truncate text-left">{control.label}</span>
 	<span class="max-w-[55%] truncate text-base-500 dark:text-base-400">
-		{control.options[modelControls[model.id]?.[key] ?? control.default ?? '']?.label ??
-			$i18n.t('Default')}
+		<!-- Compaction says "Default · 252K" until picked, since its default can be capped lower. -->
+		{control.options[
+			modelControls[model.id]?.[key] ?? (key === COMPACTION_KEY ? '' : (control.default ?? ''))
+		]?.label ??
+			[$i18n.t('Default'), defaultLabel(key, control, compaction)].filter(Boolean).join(' · ')}
 	</span>
 	<ChevronRight className="size-3.5 shrink-0 text-base-400" />
 {/snippet}
@@ -132,8 +159,11 @@
 		}}
 	>
 		<span class="min-w-0 flex-1 truncate text-left">
-			{$i18n.t('Default')}{#if control.options[control.default ?? '']?.label}{' · '}{control
-					.options[control.default ?? ''].label}{/if}
+			{$i18n.t('Default')}{#if defaultLabel(key, control, compaction)}{' · '}{defaultLabel(
+					key,
+					control,
+					compaction
+				)}{/if}
 		</span>
 		{#if !modelControls[model.id]?.[key]}<Check className="size-3! shrink-0" />{/if}
 	</button>

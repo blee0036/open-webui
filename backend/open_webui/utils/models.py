@@ -25,7 +25,7 @@ from open_webui.socket.utils import RedisDict
 from open_webui.utils.access_control import has_base_model_access
 from open_webui.utils.chat_variables import get_chat_variables_schema
 from open_webui.utils.json_codec import JSONCodec
-from open_webui.utils.reasoning_presets import preset_controls, preset_i18n
+from open_webui.utils.reasoning_presets import COMPACTION_KEY, preset_controls, preset_i18n
 from open_webui.utils.plugin import (
     get_function_module_from_cache,
     get_functions_cache,
@@ -73,6 +73,9 @@ def apply_reasoning_preset(model: dict) -> None:
     if params.get('model_controls'):
         return
     controls = preset_controls(model.get('id'), info.get('base_model_id'))
+    # A threshold set in the model editor replaces the compaction menu.
+    if params.get('compact_token_threshold') is not None:
+        controls.pop(COMPACTION_KEY, None)
     if not controls:
         return
     meta = dict(info.get('meta') or {})
@@ -500,13 +503,14 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
     default_threshold = (config.get('models.default_params') or {}).get('compact_token_threshold')
 
     for model in models:
+        # Before the default threshold below, which the compaction menu may override.
+        apply_reasoning_preset(model)
         if default_threshold is not None:
             info = model.get('info') or {}
             model['info'] = {
                 **info,
                 'params': {'compact_token_threshold': default_threshold, **(info.get('params') or {})},
             }
-        apply_reasoning_preset(model)
         action_ids = [
             action_id
             for action_id in set(model.pop('action_ids', [])) | global_action_ids

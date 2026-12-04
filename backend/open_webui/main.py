@@ -277,7 +277,8 @@ from open_webui.utils.models import (
 )
 from open_webui.routers.openai import get_tether_model, get_tether_models
 from open_webui.utils.payload import apply_model_controls
-from open_webui.utils.reasoning_presets import CONTROL_KEY, preset_controls
+from open_webui.utils.compaction_presets import picked_threshold
+from open_webui.utils.reasoning_presets import COMPACTION_KEY, PRESET_KEYS, preset_controls
 from open_webui.utils.oauth import (
     OAuthClientInformationFull,
     OAuthClientManager,
@@ -1757,10 +1758,20 @@ async def chat_completion(
                 if model.get('agent'):
                     controls = model.get('info', {}).get('params', {}).get('model_controls', {})
                 elif not controls:
-                    # The model list showed the built-in effort menu (utils/reasoning_presets.py).
+                    # The model list showed the built-in menus (utils/reasoning_presets.py).
                     served = request.app.state.MODELS.get(form_data['model']) or {}
-                    if CONTROL_KEY in (((served.get('info') or {}).get('params') or {}).get('model_controls') or {}):
-                        controls = preset_controls(form_data['model'], target.base_model_id if target else None)
+                    shown = ((served.get('info') or {}).get('params') or {}).get('model_controls') or {}
+                    if any(key in shown for key in PRESET_KEYS):
+                        presets = preset_controls(form_data['model'], target.base_model_id if target else None)
+                        controls = {key: control for key, control in presets.items() if key in shown}
+                    # The compaction pick sets the summary threshold, not a provider parameter.
+                    picks = model_controls.get(form_data['model'])
+                    threshold = picked_threshold(
+                        controls.pop(COMPACTION_KEY, None),
+                        picks.get(COMPACTION_KEY) if isinstance(picks, dict) else None,
+                    )
+                    if threshold:
+                        metadata.setdefault('params', {})['compact_token_threshold'] = threshold
                 form_data['params'] = apply_model_controls(
                     copy.deepcopy(form_data.get('params') or {}),
                     controls,
@@ -2478,6 +2489,8 @@ async def get_app_config(request: Request):
         'comments.enable',
         'notifications.enable',
         'chat.context_compaction.enable',
+        'chat.context_compaction.token_threshold',
+        'chat.context_compaction.token_cap',
         'chat.tool_permissions.enable',
         'chat.tool_permissions.auto.enable',
         'web.search.enable',
@@ -2595,6 +2608,12 @@ async def get_app_config(request: Request):
                     'enable_comments': config.get('comments.enable'),
                     'enable_notifications': config.get('notifications.enable'),
                     'enable_context_compaction': config.get('chat.context_compaction.enable'),
+                    # The compaction menu shows the default and hides picks above the cap.
+                    'context_compaction_token_threshold': config.get('chat.context_compaction.token_threshold'),
+                    'context_compaction_token_cap': (
+                        config.get('chat.context_compaction.token_cap')
+                        or config.get('chat.context_compaction.token_threshold')
+                    ),
                     'enable_tool_permissions': config.get('chat.tool_permissions.enable'),
                     'enable_tool_permissions_auto': bool(
                         config.get('chat.tool_permissions.enable') and config.get('chat.tool_permissions.auto.enable')
