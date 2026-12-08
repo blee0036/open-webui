@@ -59,5 +59,7 @@ export const pickedCompactionThreshold = (
 	if (!limits || !control) return null;
 	const pick = picks?.[COMPACTION_KEY];
 	const picked = typeof pick === 'string' && pick in control.options ? positive(pick) : null;
-	return picked === null ? defaultCompactionThreshold(control, limits) : Math.min(picked, limits.cap);
+	return picked === null
+		? defaultCompactionThreshold(control, limits)
+		: Math.min(picked, limits.cap);
 };
