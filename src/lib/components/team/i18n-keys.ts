@@ -4,7 +4,7 @@
 // translations. Same convention as src/lib/apis/notifications/inbox.ts.
 
 // Admin tabs and package settings
-// t('Packages')
+// t('Quota packages')
 // t('Member quota')
 // t('Reconciliation')
 // t('Edit package')
@@ -93,7 +93,7 @@
 // t('{{count}} waiting')
 // t('Stopped')
 // t('Queued')
-// t('Starting')
+// t('Starting up')
 // t('Timed out')
 
 // Enterprise login and price sync

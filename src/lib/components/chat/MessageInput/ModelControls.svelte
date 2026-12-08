@@ -99,7 +99,7 @@
 		])
 	);
 	$: menuModels = available.filter((model) => menuEntries[model.id]?.length > 0);
-	$: rowClass = `focus-ring flex h-[1.6875rem] w-full cursor-pointer select-none items-center gap-2 rounded-xl px-2 text-left text-[0.8125rem] font-normal text-base-700 outline-hidden transition-colors duration-75 dark:text-base-100 ${$settings?.highContrastMode ? 'hover:bg-base-200! dark:hover:bg-base-800!' : 'hover:bg-base-50/40! dark:hover:bg-base-800/40!'}`;
+	$: rowClass = `focus-ring flex h-[1.6875rem] w-full cursor-pointer select-none items-center gap-2 rounded-xl px-2 text-start text-[0.8125rem] font-normal text-base-700 outline-hidden transition-colors duration-75 dark:text-base-100 ${$settings?.highContrastMode ? 'hover:bg-base-200! dark:hover:bg-base-800!' : 'hover:bg-base-50/40! dark:hover:bg-base-800/40!'}`;
 	$: selectedClass = $settings?.highContrastMode
 		? 'bg-base-200 dark:bg-base-800'
 		: 'bg-base-50/70 dark:bg-base-800/60';
@@ -130,7 +130,7 @@
 </script>
 
 {#snippet summary(model: Model, key: string, control: ModelControl)}
-	<span class="min-w-0 flex-1 truncate text-left">{control.label}</span>
+	<span class="min-w-0 flex-1 truncate text-start">{control.label}</span>
 	<span class="max-w-[55%] truncate text-base-500 dark:text-base-400">
 		<!-- Compaction says "Default · 252K" until picked, since its default can be capped lower. -->
 		{control.options[
@@ -158,7 +158,7 @@
 			select(model.id, key, '');
 		}}
 	>
-		<span class="min-w-0 flex-1 truncate text-left">
+		<span class="min-w-0 flex-1 truncate text-start">
 			{$i18n.t('Default')}{#if defaultLabel(key, control, compaction)}{' · '}{defaultLabel(
 					key,
 					control,
@@ -179,7 +179,7 @@
 				select(model.id, key, value);
 			}}
 		>
-			<span class="min-w-0 flex-1 truncate text-left">{option.label}</span>
+			<span class="min-w-0 flex-1 truncate text-start">{option.label}</span>
 			{#if modelControls[model.id]?.[key] === value}<Check className="size-3! shrink-0" />{/if}
 		</button>
 	{/each}
@@ -226,7 +226,7 @@
 			<button
 				type="button"
 				aria-label={$i18n.t('Model controls')}
-				class="mr-2 flex shrink-0 items-center justify-center text-base-500 transition-colors hover:text-base-700 dark:text-base-400 dark:hover:text-base-200"
+				class="me-2 flex shrink-0 items-center justify-center text-base-500 transition-colors hover:text-base-700 dark:text-base-400 dark:hover:text-base-200"
 			>
 				<Knobs className="size-4" />
 			</button>
@@ -308,7 +308,7 @@
 								</span>
 							</Tooltip>
 							<ChevronDown
-								className={`ml-auto size-3.5 text-base-400 ${controlsOpen ? 'rotate-180' : ''}`}
+								className={`ms-auto size-3.5 text-base-400 ${controlsOpen ? 'rotate-180' : ''}`}
 								strokeWidth="1.5"
 							/>
 						</button>

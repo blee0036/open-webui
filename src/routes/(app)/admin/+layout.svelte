@@ -64,63 +64,31 @@
 					</div>
 				{/if}
 
-				<div class="flex w-full items-center">
+				<!-- The admin pages moved into Settings; Team & quota and System stay here as pages. -->
+				{#if $page.url.pathname.startsWith('/admin/team') || $page.url.pathname.startsWith('/admin/system')}
 					<div
-						class="flex min-w-0 mr-1.5 items-center gap-0.5 md:gap-1 scrollbar-none overflow-x-auto w-fit text-center text-sm font-normal bg-transparent py-1 touch-auto pointer-events-auto"
+						class="flex min-w-0 items-center gap-0.5 md:gap-1 scrollbar-none overflow-x-auto w-fit text-center text-sm font-normal bg-transparent py-1 touch-auto pointer-events-auto"
 					>
-						<a
-							draggable="false"
-							class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/users')
-								? ''
-								: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition select-none"
-							href="/admin">{$i18n.t('Users')}</a
-						>
-
-						<a
-							draggable="false"
-							class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/evaluations')
-								? ''
-								: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition select-none"
-							href="/admin/evaluations">{$i18n.t('Evaluations')}</a
-						>
-
-						<a
-							draggable="false"
-							class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/team')
-								? ''
-								: 'text-gray-400 dark:text-gray-500'}"
-							href="/admin/team">{$i18n.t('Team & quota')}</a
-						>
-						<a
-							draggable="false"
-							class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/system')
-								? ''
-								: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition select-none"
-							href="/admin/system">{$i18n.t('System')}</a
-						>
-						{#if $config?.features?.enable_functions}
+						{#each [{ href: '/admin/team', label: $i18n.t('Team & quota') }, { href: '/admin/system', label: $i18n.t('System') }] as item}
 							<a
 								draggable="false"
-								class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/functions')
+								class="min-w-fit px-1 text-sm {$page.url.pathname.startsWith(item.href)
 									? ''
 									: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition select-none"
-								href="/admin/functions">{$i18n.t('Functions')}</a
+								href={item.href}>{item.label}</a
 							>
-						{/if}
-
+						{/each}
 						<a
 							draggable="false"
-							class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/settings')
-								? ''
-								: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition select-none"
-							href="/admin/settings"
+							class="min-w-fit px-1 text-sm text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0 transition select-none"
+							href="/settings/admin/users"
 							on:click={(event) => {
 								event.preventDefault();
-								showSettings.set('admin:general');
+								showSettings.set('admin:users');
 							}}>{$i18n.t('Settings')}</a
 						>
 					</div>
-				</div>
+				{/if}
 			</div>
 		</nav>
 

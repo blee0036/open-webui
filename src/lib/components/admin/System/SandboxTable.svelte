@@ -45,10 +45,10 @@
 		timeout: 'red',
 		stopped: 'gray'
 	};
-	// $i18n.t('Running') $i18n.t('Starting') $i18n.t('Queued') $i18n.t('Failed') $i18n.t('Timed out') $i18n.t('Stopped')
+	// $i18n.t('Running') $i18n.t('Starting up') $i18n.t('Queued') $i18n.t('Failed') $i18n.t('Timed out') $i18n.t('Stopped')
 	const statusLabel: Record<string, string> = {
 		running: 'Running',
-		starting: 'Starting',
+		starting: 'Starting up',
 		queued: 'Queued',
 		failed: 'Failed',
 		timeout: 'Timed out',

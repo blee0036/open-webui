@@ -432,7 +432,7 @@ async def _write_tts_cache(
             await f.write(content_type)
     async with aiofiles.open(file_path, 'wb') as f:
         await f.write(audio)
-    async with aiofiles.open(body_path, 'w') as f:
+    async with aiofiles.open(body_path, 'w', encoding='utf-8') as f:
         await f.write(JSONCodec.dumps(payload))
 
 
@@ -474,7 +474,7 @@ async def _tts_openai(request, payload, file_path, file_body_path, user):
             async with aiofiles.open(file_path, 'wb') as f:
                 await f.write(audio_data)
 
-        async with aiofiles.open(file_body_path, 'w') as f:
+        async with aiofiles.open(file_body_path, 'w', encoding='utf-8') as f:
             await f.write(JSONCodec.dumps(payload))
 
         return FileResponse(file_path)
@@ -715,7 +715,7 @@ async def _tts_transformers(request, payload, file_path, file_body_path, user):
     await asyncio.to_thread(_run_pipeline)
 
     # Audio file already written by sf.write; just persist the request metadata.
-    async with aiofiles.open(file_body_path, 'w') as f:
+    async with aiofiles.open(file_body_path, 'w', encoding='utf-8') as f:
         await f.write(JSONCodec.dumps(payload))
     return FileResponse(file_path)
 
@@ -829,6 +829,11 @@ async def speech(request: Request, user=Depends(get_verified_user)):
             body
             + str(engine).encode('utf-8')
             + str(await Config.get('audio.tts.model')).encode('utf-8')
+            + str(await Config.get('audio.tts.openai.api_base_url')).encode('utf-8')
+            + str(await Config.get('audio.tts.openai.params')).encode('utf-8')
+            + str(await Config.get('audio.tts.azure.speech_output_format')).encode('utf-8')
+            + str(await Config.get('audio.tts.azure.speech_base_url')).encode('utf-8')
+            + str(await Config.get('audio.tts.mistral.api_base_url')).encode('utf-8')
             + (b':slim' if USE_SLIM else b'')
         ).hexdigest()
 
@@ -900,7 +905,7 @@ async def _transcribe_whisper(request, file_path, languages, file_dir, id):
     transcript = await asyncio.to_thread(_run)
     data = {'text': transcript.strip()}
 
-    async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w') as f:
+    async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w', encoding='utf-8') as f:
         await f.write(JSONCodec.dumps(data))
 
     log.debug(data)
@@ -966,7 +971,7 @@ async def _transcribe_openai(request, file_path, filename, languages, file_dir, 
         r.raise_for_status()
         data = await r.json()
 
-        async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w') as f:
+        async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w', encoding='utf-8') as f:
             await f.write(JSONCodec.dumps(data))
         return data
     except HTTPException:
@@ -1036,7 +1041,7 @@ async def _transcribe_deepgram(request, file_path, languages, file_dir, id, user
             raise Exception('Failed to parse Deepgram response') from exc
 
         data = {'text': transcript}
-        async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w') as f:
+        async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w', encoding='utf-8') as f:
             await f.write(JSONCodec.dumps(data))
         return data
 
@@ -1150,7 +1155,7 @@ async def _transcribe_azure(request, file_path, filename, file_dir, id, user=Non
 
         data = {'text': transcript}
 
-        async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w') as f:
+        async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w', encoding='utf-8') as f:
             await f.write(JSONCodec.dumps(data))
 
         log.debug(data)
@@ -1338,7 +1343,7 @@ async def _transcribe_mistral(request, file_path, filename, metadata, file_dir, 
                 raise ValueError('Empty transcript in response')
             data = {'text': transcript}
 
-        async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w') as f:
+        async with aiofiles.open(os.path.join(file_dir, f'{id}.json'), 'w', encoding='utf-8') as f:
             await f.write(JSONCodec.dumps(data))
 
         log.debug(data)
@@ -1373,7 +1378,7 @@ async def _transcribe_mistral(request, file_path, filename, metadata, file_dir, 
 
 
 async def transcribe(request: Request, file_path: str, metadata: Optional[dict] = None, user=None):
-    log.info('transcribe: %s %s', file_path, metadata)
+    log.debug('transcribe: %s %s', file_path, metadata)
 
     if BYPASS_PYDUB_PREPROCESSING:
         log.info('Bypassing pydub preprocessing (BYPASS_PYDUB_PREPROCESSING=true)')
@@ -1395,7 +1400,7 @@ async def transcribe(request: Request, file_path: str, metadata: Optional[dict] 
         # Always produce a list of chunk paths (could be one entry if small)
         try:
             chunk_paths = await asyncio.to_thread(split_audio, file_path, MAX_FILE_SIZE)
-            print(f'Chunk paths: {chunk_paths}')
+            log.debug('Chunk paths: %s', chunk_paths)
         except Exception as e:
             log.exception(e)
             raise HTTPException(
@@ -1500,7 +1505,7 @@ async def transcription(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
         )
-    log.info('file.content_type: %s', file.content_type)
+    log.debug('file.content_type: %s', file.content_type)
     stt_supported_content_types = await Config.get('audio.stt.supported_content_types', [])
 
     if not strict_match_mime_type(stt_supported_content_types, file.content_type):

@@ -20,6 +20,7 @@
 	import UserStatusModal from './UserStatusModal.svelte';
 	import Emoji from '$lib/components/common/Emoji.svelte';
 	import CalendarIcon from './icons/Calendar.svelte';
+	import TaskListIcon from '$lib/components/icons/TaskList.svelte';
 	import ClockIcon from './icons/Clock.svelte';
 	import CodeIcon from './icons/Code.svelte';
 	import EmojiFaceIcon from './icons/EmojiFace.svelte';
@@ -54,6 +55,7 @@
 	export let help = false;
 
 	export let className = 'w-[15rem]';
+	export let style = '';
 	export let align = 'end';
 
 	export let showActiveUsers = true;
@@ -67,7 +69,9 @@
 
 	$: pinnedItems =
 		$settings?.pinnedMenuItems ??
-		($config?.features?.enable_team_workspaces ? ['projects'] : DEFAULT_PINNED_ITEMS);
+		($config?.features?.enable_team_workspaces
+			? ['projects', 'environment']
+			: DEFAULT_PINNED_ITEMS);
 
 	const isPinned = (id: string) => {
 		return pinnedItems.includes(id);
@@ -130,12 +134,12 @@
 	<slot />
 
 	<div slot="content">
-		<DropdownMenu className="{className} font-sans text-xs">
+		<DropdownMenu className="{className} font-sans text-xs" {style}>
 			{#if $user}
 				<div>
 					<button
 						role="menuitem"
-						class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-xs w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none text-left"
+						class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-xs w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none text-start"
 						type="button"
 						on:click={async () => {
 							show = false;
@@ -163,7 +167,7 @@
 									: $i18n.t('Active Users')}
 							>
 								<div
-									class="ml-auto flex shrink-0 items-center justify-end gap-1 rounded-full px-1.5 py-0.5 text-[0.6875rem] leading-none text-base-500 dark:text-base-400"
+									class="ms-auto flex shrink-0 items-center justify-end gap-1 rounded-full px-1.5 py-0.5 text-[0.6875rem] leading-none text-base-500 dark:text-base-400"
 									on:mouseenter={() => {
 										if ($config?.features?.enable_public_active_users_count || role === 'admin') {
 											getUsageInfo();
@@ -187,7 +191,7 @@
 						>
 							<button
 								role="menuitem"
-								class="flex flex-1 min-w-0 h-[1.6875rem] gap-2 rounded-xl px-2 cursor-pointer select-none text-xs items-center text-left"
+								class="flex flex-1 min-w-0 h-[1.6875rem] gap-2 rounded-xl px-2 cursor-pointer select-none text-xs items-center text-start"
 								type="button"
 								on:click={() => {
 									show = false;
@@ -202,13 +206,13 @@
 
 								<Tooltip
 									content={$user?.status_message}
-									className="self-center line-clamp-2 flex-1 text-left"
+									className="self-center line-clamp-2 flex-1 text-start"
 								>
 									{$user?.status_message}
 								</Tooltip>
 							</button>
 
-							<div class="self-center mr-2">
+							<div class="self-center me-2">
 								<Tooltip content={$i18n.t('Clear status')}>
 									<button
 										role="menuitem"
@@ -243,7 +247,7 @@
 					<div class="user-menu-status">
 						<button
 							role="menuitem"
-							class="w-full h-[1.6875rem] gap-2 rounded-xl px-2 hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none text-xs flex items-center text-left"
+							class="w-full h-[1.6875rem] gap-2 rounded-xl px-2 hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none text-xs flex items-center text-start"
 							type="button"
 							on:click={() => {
 								show = false;
@@ -342,7 +346,7 @@
 									: $i18n.t('Pin to Sidebar')}
 								role="menuitem"
 								type="button"
-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+								class="p-1 me-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
 								on:click|preventDefault|stopPropagation={() => togglePin('workspace')}
 							>
 								{#if pinnedItems.includes('workspace')}
@@ -395,7 +399,7 @@
 									: $i18n.t('Pin to Sidebar')}
 								role="menuitem"
 								type="button"
-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+								class="p-1 me-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
 								on:click|preventDefault|stopPropagation={() => togglePin('notes')}
 							>
 								{#if pinnedItems.includes('notes')}
@@ -448,7 +452,7 @@
 									: $i18n.t('Pin to Sidebar')}
 								role="menuitem"
 								type="button"
-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+								class="p-1 me-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
 								on:click|preventDefault|stopPropagation={() => togglePin('calendar')}
 							>
 								{#if pinnedItems.includes('calendar')}
@@ -501,10 +505,63 @@
 									: $i18n.t('Pin to Sidebar')}
 								role="menuitem"
 								type="button"
-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+								class="p-1 me-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
 								on:click|preventDefault|stopPropagation={() => togglePin('automations')}
 							>
 								{#if pinnedItems.includes('automations')}
+									<PinSlashIcon className="size-3.5" strokeWidth="1.5" />
+								{:else}
+									<PinIcon className="size-3.5" strokeWidth="1.5" />
+								{/if}
+							</button>
+						</Tooltip>
+					{/if}
+				</div>
+			{/if}
+
+			{#if $config?.features?.enable_tasks && ($config?.features?.enable_folders ?? true) && ($user?.role === 'admin' || ($user?.permissions?.features?.folders ?? true))}
+				<div
+					class="user-menu-row flex items-center w-full rounded-xl hover:bg-base-50/60 dark:hover:bg-base-800/60 transition-colors"
+				>
+					<a
+						role="menuitem"
+						href="/tasks"
+						draggable="false"
+						class="flex flex-1 min-w-0 h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] cursor-pointer select-none"
+						on:click={async (e) => {
+							if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+							e.preventDefault();
+							show = false;
+							if (appLayout?.openPageTab)
+								appLayout.openPageTab({ href: '/tasks', label: $i18n.t('Tasks') });
+							else goto('/tasks');
+							if ($mobile) {
+								await tick();
+								showSidebar.set(false);
+							}
+						}}
+					>
+						<div class="self-center">
+							<TaskListIcon className="size-3.5" />
+						</div>
+						<div class="self-center truncate">{$i18n.t('Tasks')}</div>
+					</a>
+					{#if shiftKey}
+						<Tooltip
+							content={pinnedItems.includes('tasks')
+								? $i18n.t('Unpin from Sidebar')
+								: $i18n.t('Pin to Sidebar')}
+						>
+							<button
+								aria-label={pinnedItems.includes('tasks')
+									? $i18n.t('Unpin from Sidebar')
+									: $i18n.t('Pin to Sidebar')}
+								role="menuitem"
+								type="button"
+								class="p-1 me-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+								on:click|preventDefault|stopPropagation={() => togglePin('tasks')}
+							>
+								{#if pinnedItems.includes('tasks')}
 									<PinSlashIcon className="size-3.5" strokeWidth="1.5" />
 								{:else}
 									<PinIcon className="size-3.5" strokeWidth="1.5" />
@@ -554,7 +611,7 @@
 									: $i18n.t('Pin to Sidebar')}
 								role="menuitem"
 								type="button"
-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+								class="p-1 me-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
 								on:click|preventDefault|stopPropagation={() => togglePin('playground')}
 							>
 								{#if pinnedItems.includes('playground')}
@@ -633,12 +690,15 @@
 				</button>
 			{/if}
 
+			<!-- The sidebar's section checklist: the way back once every section is hidden. -->
+			<slot name="sidebar" />
+
 			<hr class="border-base-50/30 dark:border-base-800/30 my-0.5 mx-1 p-0" />
 
 			{#if role === 'admin'}
 				<a
 					role="menuitem"
-					href="/admin"
+					href="/settings/admin/users"
 					draggable="false"
 					class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
 					on:click={async (e) => {
@@ -647,7 +707,7 @@
 						}
 						e.preventDefault();
 						show = false;
-						goto('/admin');
+						showSettings.set('admin:users');
 						if ($mobile) {
 							await tick();
 							showSidebar.set(false);
@@ -657,7 +717,25 @@
 					<div class="self-center">
 						<UserIcon className="size-3.5" strokeWidth="1.5" />
 					</div>
-					<div class=" self-center truncate">{$i18n.t('Admin Panel')}</div>
+					<div class=" self-center truncate">{$i18n.t('User Management')}</div>
+				</a>
+				<a
+					role="menuitem"
+					href="/admin/team"
+					draggable="false"
+					class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
+					on:click={async () => {
+						show = false;
+						if ($mobile) {
+							await tick();
+							showSidebar.set(false);
+						}
+					}}
+				>
+					<div class="self-center">
+						<ClockIcon className="size-3.5" strokeWidth="1.5" />
+					</div>
+					<div class=" self-center truncate">{$i18n.t('Team & quota')}</div>
 				</a>
 			{/if}
 

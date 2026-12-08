@@ -285,7 +285,7 @@
 			{/each}
 		</div>
 		<label class="text-xs text-gray-500"
-			>{$i18n.t('From')}<input
+			>{$i18n.t('Start date')}<input
 				type="date"
 				class="field mt-1 block"
 				bind:value={startDate}
@@ -293,7 +293,7 @@
 			/></label
 		>
 		<label class="text-xs text-gray-500"
-			>{$i18n.t('To')}<input
+			>{$i18n.t('End date')}<input
 				type="date"
 				class="field mt-1 block"
 				bind:value={endDate}

@@ -50,7 +50,7 @@
 	const states: Record<string, string> = {
 		stopped: 'Stopped',
 		queued: 'Queued',
-		starting: 'Starting',
+		starting: 'Starting up',
 		running: 'Running',
 		failed: 'Failed',
 		timeout: 'Timed out'

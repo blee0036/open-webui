@@ -237,7 +237,7 @@
 <section class={card}>
 	<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
 		<div>
-			<h2 class="text-base font-medium">{$i18n.t('Packages')}</h2>
+			<h2 class="text-base font-medium">{$i18n.t('Quota packages')}</h2>
 			<p class="mt-0.5 text-xs text-gray-500">
 				{$i18n.t(
 					'Unit and reset rule are fixed once created; temporary quota expires at each reset.'
