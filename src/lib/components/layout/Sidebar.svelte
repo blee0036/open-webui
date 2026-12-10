@@ -144,7 +144,9 @@
 	import ConfirmDialog from '../common/ConfirmDialog.svelte';
 	import MoreHorizontalIcon from './Sidebar/icons/MoreHorizontal.svelte';
 	import EyeSlashIcon from '../icons/EyeSlash.svelte';
+	import PhotoIcon from '$lib/components/icons/Photo.svelte';
 	import PlusIcon from './Sidebar/icons/Plus.svelte';
+	import { canUseImages } from '$lib/utils/settings-access';
 	import MobileSwipePanel from '../common/MobileSwipePanel.svelte';
 
 	const DEFAULT_PINNED_ITEMS = ['notes', 'workspace'];
@@ -454,7 +456,7 @@
 	$: savedPinnedItems =
 		$settings?.pinnedMenuItems ??
 		($config?.features?.enable_team_workspaces
-			? ['projects', 'environment']
+			? ['projects', 'environment', 'images']
 			: DEFAULT_PINNED_ITEMS);
 	$: pinnedItems = [
 		...['newChat', 'search'].filter((id) => !savedPinnedItems.includes(id)),
@@ -490,6 +492,8 @@
 			case 'projects':
 			case 'environment':
 				return !!$config?.features?.enable_team_workspaces;
+			case 'images':
+				return canUseImages({ user: $user, config: $config });
 			case 'tasks':
 				return canUseTasks;
 			case 'playground':
@@ -509,6 +513,7 @@
 				href: '/environment',
 				iconType: 'playground'
 			},
+			images: { label: $i18n.t('Images'), href: '/images', iconType: 'images' },
 			workspace: {
 				label: $i18n.t($config?.features?.enable_team_workspaces ? 'Resource center' : 'Workspace'),
 				href: '/workspace',
@@ -1677,6 +1682,8 @@
 												<CalendarIcon className="size-3.75" strokeWidth="1.5" />
 											{:else if itemId === 'tasks'}
 												<TaskListIcon className="size-3.75" />
+											{:else if itemId === 'images'}
+												<PhotoIcon className="size-3.75" strokeWidth="1.5" />
 											{:else if ['playground', 'environment'].includes(itemId)}
 												<CodeIcon className="size-3.75" strokeWidth="1.5" />
 											{/if}
@@ -1930,6 +1937,8 @@
 													<CalendarIcon className="size-3.75" strokeWidth="1.5" />
 												{:else if itemId === 'tasks'}
 													<TaskListIcon className="size-3.75" />
+												{:else if itemId === 'images'}
+													<PhotoIcon className="size-3.75" strokeWidth="1.5" />
 												{:else if ['playground', 'environment'].includes(itemId)}
 													<CodeIcon className="size-3.75" strokeWidth="1.5" />
 												{/if}

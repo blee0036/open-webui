@@ -19,7 +19,8 @@
 		selectedFolder,
 		activity,
 		activityView,
-		refreshActivity
+		refreshActivity,
+		type ImageOptions
 	} from '$lib/stores';
 	import { sanitizeResponseContent, extractCurlyBraceWords } from '$lib/utils';
 	import {
@@ -83,6 +84,7 @@
 
 	export let imageGenerationEnabled = false;
 	export let selectedImageModelId = '';
+	export let imageOptions: ImageOptions = {};
 	export let videoGenerationEnabled = false;
 	export let selectedVideoModelId = '';
 	export let codeInterpreterEnabled = false;
@@ -194,6 +196,7 @@
 		bind:selectedFilterIds
 		bind:imageGenerationEnabled
 		bind:selectedImageModelId
+		bind:imageOptions
 		bind:videoGenerationEnabled
 		bind:selectedVideoModelId
 		bind:codeInterpreterEnabled

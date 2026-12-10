@@ -1019,7 +1019,8 @@ def price_summary(expression: str, multiplier='1') -> dict:
     """What a member sees in the model list: base rates and, if tiered, the long-context rates."""
     compiled = compile_expression(expression)
     if compiled.per_call:
-        return {'per_call': float(_usd(expression, multiplier, {}))}
+        per_image = {'per_image': True} if 'image_count' in compiled.used else {}
+        return {'per_call': float(_usd(expression, multiplier, {})), **per_image}
     thresholds = _len_thresholds(compiled.tree)
     if not thresholds:
         return {**_rates(expression, multiplier, _MILLION), 'long': None}

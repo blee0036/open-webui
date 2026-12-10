@@ -145,9 +145,21 @@ class ModelResponse:
 
 
 async def model_request(
-    session, request, user, *, provider='openai', model_id=None, estimated_usage=None, image_count=1, **kwargs
+    session,
+    request,
+    user,
+    *,
+    provider='openai',
+    model_id=None,
+    estimated_usage=None,
+    image_count=1,
+    retry_empty=True,
+    **kwargs,
 ):
-    """Only inference call sites use this; embeddings/search/file HTTP stays unmetered."""
+    """Only inference call sites use this; embeddings/search/file HTTP stays unmetered.
+
+    ``retry_empty=False`` returns a finished reply without output as it is, for requests whose refusals look like that.
+    """
     payload = kwargs.get('json') or kwargs.get('data') or {}
     if isinstance(payload, (bytes, str)):
         try:
@@ -212,7 +224,7 @@ async def model_request(
             await asyncio.shield(attempt.finish('Upstream request interrupted before a response was received.'))
             raise
         try:
-            problem, delay, result = await _check(response, attempt, provider, final)
+            problem, delay, result = await _check(response, attempt, provider, final, retry_empty)
         except BaseException:
             await asyncio.shield(attempt.finish('Upstream response interrupted.'))
             response.close()
@@ -344,7 +356,7 @@ def _stream_kind(response):
     return 'json' if 'json' in content_type else None
 
 
-async def _check(response, attempt, provider, final):
+async def _check(response, attempt, provider, final, retry_empty=True):
     """(problem, retry delay, response to return). Streams are held back until their first output."""
     wrapped = ModelResponse(response, attempt)
     kind = _stream_kind(response)
@@ -380,7 +392,7 @@ async def _check(response, attempt, provider, final):
             return 'unreadable reply', None, wrapped
         if state == 'error':
             return 'error in reply', None, wrapped
-        if state == 'finished':
+        if state == 'finished' and retry_empty:
             return 'empty reply', None, wrapped
     return None, None, wrapped
 

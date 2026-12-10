@@ -254,3 +254,28 @@ export const imageEdits = async (
 
 	return res;
 };
+
+export type LibraryImage = {
+	id: string;
+	url: string;
+	name: string;
+	content_type: string | null;
+	prompt: string;
+	model: string;
+	chat_id: string | null;
+	created_at: number;
+};
+
+/** The user's own images, newest first. `before` is the `next` of the previous page. */
+export const getImageLibrary = async (
+	token: string,
+	{ before = null, q = '' }: { before?: string | null; q?: string } = {}
+): Promise<{ items: LibraryImage[]; next: string | null }> => {
+	const params = new URLSearchParams({ ...(before && { before }), ...(q && { q }) });
+	const res = await fetch(`${IMAGES_API_BASE_URL}/library?${params}`, {
+		headers: { Accept: 'application/json', authorization: `Bearer ${token}` }
+	});
+	const data = await res.json().catch(() => null);
+	if (!res.ok) throw data?.detail ?? 'Server connection failed';
+	return data;
+};

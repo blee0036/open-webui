@@ -41,7 +41,7 @@ from open_webui.routers.images import (
     image_generations,
 )
 from open_webui.routers.videos import CreateVideoForm, video_generations
-from open_webui.utils.images.connections import get_requested_image_model
+from open_webui.utils.images.connections import get_image_request_options, get_requested_image_model
 from open_webui.utils.videos.connections import get_requested_video_model
 from open_webui.routers.memories import (
     ListMemoryPathsForm,
@@ -68,7 +68,7 @@ from open_webui.tools.visualizations import render_visualization  # noqa: F401 â
 from open_webui.tools.knowledge_fs import kb_exec  # noqa: F401 â€” re-exported
 from open_webui.utils.access_control.files import has_access_to_note_files
 from open_webui.utils.access_control.notes import has_note_access
-from open_webui.utils.chat_id import is_saved_chat_id
+from open_webui.utils.chat_id import is_saved_chat_id, is_temporary_chat_id
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.memory import get_chat_search_condition
 from open_webui.utils.notifications import notify_target
@@ -318,6 +318,8 @@ async def fetch_url(
 async def generate_image(
     prompt: str,
     size: Optional[str] = None,
+    aspect_ratio: Optional[str] = None,
+    n: int = 1,
     image_urls: Optional[list[str]] = None,
     __request__: Request = None,
     __user__: dict = None,
@@ -334,6 +336,9 @@ async def generate_image(
     :param prompt: A detailed description of the image to generate, or of the change to make to the given images
     :param size: Optional output size in WIDTHxHEIGHT pixels (e.g. "1536x1024"), supported by the configured image model.
         Omit to use the configured default.
+    :param aspect_ratio: Optional shape as WIDTH:HEIGHT (e.g. "16:9", "3:4"), when no exact size is needed.
+        Omit it when editing to keep the shape of the original.
+    :param n: How many variations to make of this prompt in one call, 1 to 4 (default 1)
     :param image_urls: Source image URLs or absolute file paths to modify or use as composition inputs (optional)
     :return: Image URLs and, when a terminal is selected, machine_path for display_file or further processing.
     """
@@ -342,12 +347,18 @@ async def generate_image(
 
     try:
         user = UserModel(**__user__) if __user__ else None
-        model = get_requested_image_model(__metadata__)
-        metadata = (
-            {'channel_id': __chat_id__.removeprefix('channel:'), 'message_id': __message_id__}
-            if isinstance(__chat_id__, str) and __chat_id__.startswith('channel:')
-            else None
-        )
+        options = {
+            'model': get_requested_image_model(__metadata__),
+            **get_image_request_options(__metadata__, size=size, aspect_ratio=aspect_ratio, n=n),
+        }
+        metadata = None
+        if isinstance(__chat_id__, str) and __chat_id__.startswith('channel:'):
+            metadata = {'channel_id': __chat_id__.removeprefix('channel:'), 'message_id': __message_id__}
+        elif is_saved_chat_id(__chat_id__):
+            # Linked to the chat, so whoever can read the chat can open the image.
+            metadata = {'chat_id': __chat_id__, 'message_id': __message_id__}
+        elif is_temporary_chat_id(__chat_id__):
+            metadata = {'temporary': True}
 
         if image_urls:
             resolved_images = []
@@ -360,17 +371,20 @@ async def generate_image(
                 resolved_images.append(url)
             images = await image_edits(
                 request=__request__,
-                form_data=EditImageForm(prompt=prompt, image=resolved_images, size=size, model=model),
+                form_data=EditImageForm(prompt=prompt, image=resolved_images, **options),
                 metadata=metadata,
                 user=user,
             )
         else:
             images = await image_generations(
                 request=__request__,
-                form_data=CreateImageForm(prompt=prompt, size=size, model=model),
+                form_data=CreateImageForm(prompt=prompt, **options),
                 metadata=metadata,
                 user=user,
             )
+
+        if not images:
+            raise ValueError('The image model returned no image.')
 
         await upload_files_to_machine(__request__, user, images, __metadata__ or {}, {'__event_call__': __event_call__})
 

@@ -172,6 +172,7 @@ from open_webui.routers import (
     folders,
     functions,
     groups,
+    image_library,
     images,
     knowledge,
     machines,
@@ -807,6 +808,7 @@ app.include_router(openai.router, prefix='/openai', tags=['openai'])
 app.include_router(pipelines.router, prefix='/api/v1/pipelines', tags=['pipelines'])
 app.include_router(system_model.router, prefix='/api/v1/system_model', tags=['system_model'])
 app.include_router(images.router, prefix='/api/v1/images', tags=['images'])
+app.include_router(image_library.router, prefix='/api/v1/images', tags=['images'])
 app.include_router(videos.router, prefix='/api/v1/videos', tags=['videos'])
 
 app.include_router(audio.router, prefix='/api/v1/audio', tags=['audio'])

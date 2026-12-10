@@ -7,6 +7,7 @@ import logging
 import mimetypes
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,6 +35,7 @@ from open_webui.routers.files import get_file_content_by_id, upload_file_handler
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.audit import set_audit_model
 from open_webui.utils.auth import get_admin_user, get_verified_user
+from open_webui.utils.chat_id import is_saved_chat_id
 from open_webui.utils.headers import get_headers_and_cookies
 from open_webui.utils.images.comfyui import (
     ComfyUICreateImageForm,
@@ -45,21 +47,32 @@ from open_webui.utils.images.comfyui import (
 )
 from open_webui.utils.images.connections import (
     DEFAULT_GEMINI_IMAGE_MODEL,
-    DEFAULT_OPENAI_IMAGE_MODEL,
+    DEFAULT_IMAGE_MODELS,
+    DEFAULT_MODEL_CONFIG_KEYS,
     IMAGE_CONNECTIONS_CONFIG_KEY,
     IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY,
     IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY,
+    get_default_image_model,
     get_image_model_ref,
     get_image_models,
     get_openai_connection_models,
     normalize_image_connection,
     resolve_image_model,
 )
+from open_webui.utils.images.presets import (
+    MAX_IMAGES,
+    get_gemini_images,
+    get_gemini_payload,
+    get_gemini_refusal,
+    get_image_params,
+    get_image_ratio,
+    get_openai_size,
+)
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.quota_transport import metered_request
 from open_webui.utils.session_pool import get_session
 from PIL import Image, ImageOps
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 log = logging.getLogger(__name__)
@@ -268,6 +281,7 @@ async def get_gemini_connection_models(connection: dict) -> list[dict]:
     session = await get_session()
     async with session.get(
         url=f'{connection["url"]}/models',
+        params={'pageSize': '1000'},
         headers={'x-goog-api-key': connection.get('key', '')},
         ssl=AIOHTTP_CLIENT_SESSION_SSL,
     ) as r:
@@ -284,7 +298,7 @@ async def get_gemini_connection_models(connection: dict) -> list[dict]:
             {
                 'id': model_id,
                 'name': model.get('displayName') or model_id,
-                'image': 'predict' in methods or 'image' in model_id,
+                'image': 'predict' in methods or 'image' in model_id or 'nano-banana' in model_id,
             }
         )
     return models or [{'id': DEFAULT_GEMINI_IMAGE_MODEL, 'name': DEFAULT_GEMINI_IMAGE_MODEL, 'image': True}]
@@ -375,9 +389,13 @@ async def get_models(request: Request, user=Depends(get_verified_user)):
     ):
         return []
 
+    models = await get_image_models(request, user)
+    default = get_default_image_model(
+        models, 'image_generation', await Config.get_many(*DEFAULT_MODEL_CONFIG_KEYS.values())
+    )
     return [
-        {key: value for key, value in model.items() if key != 'connection'}
-        for model in await get_image_models(request, user)
+        {**{key: value for key, value in model.items() if key != 'connection'}, 'default': model is default}
+        for model in models
     ]
 
 
@@ -394,7 +412,10 @@ class CreateImageForm(BaseModel):
     model: str | None = None
     prompt: str
     size: str | None = None
-    n: int = 1
+    aspect_ratio: str | None = None
+    resolution: str | None = None
+    quality: str | None = None
+    n: int = Field(default=1, ge=1, le=MAX_IMAGES)
     steps: int | None = None
     negative_prompt: str | None = None
 
@@ -524,7 +545,7 @@ async def upload_image(request, image_data, content_type, metadata, user, db=Non
         chat_id = metadata.get('chat_id')
         message_id = metadata.get('message_id')
 
-        if chat_id and message_id:
+        if is_saved_chat_id(chat_id) and message_id:
             await Chats.insert_chat_files(
                 chat_id=chat_id,
                 message_id=message_id,
@@ -540,6 +561,62 @@ async def upload_image(request, image_data, content_type, metadata, user, db=Non
         'name': (file_item.meta or {}).get('name') or file_item.filename,
         'content_type': (file_item.meta or {}).get('content_type'),
     }
+
+
+def get_image_file_metadata(model: str, prompt: str, options: dict, metadata: dict) -> dict:
+    """What a file remembers about how its image was made; the image library shows it."""
+    return {'kind': 'generated_image', 'model': model, 'prompt': prompt, **options, **metadata}
+
+
+def no_image_error(reason: str = 'The image model returned no image.') -> HTTPException:
+    # Raised as it is: other exceptions reach the user without their message.
+    return HTTPException(status_code=400, detail=ERROR_MESSAGES.DEFAULT(reason))
+
+
+def get_openai_images(response: dict) -> list[dict]:
+    images = response.get('data') if isinstance(response, dict) else None
+    if not images:
+        raise no_image_error()
+    return images
+
+
+async def gather_images(n: int, model: str, generate: Callable[[], Awaitable[list]]) -> list:
+    """The images of ``n`` requests, leaving out those that failed unless all did."""
+    results = await asyncio.gather(*(generate() for _ in range(n)), return_exceptions=True)
+    errors = [result for result in results if isinstance(result, BaseException)]
+    if len(errors) == len(results):
+        raise errors[0]
+    for error in errors:
+        log.warning('%d of %d images from %s failed: %s', len(errors), n, model, error)
+    return [image for result in results if not isinstance(result, BaseException) for image in result]
+
+
+async def generate_gemini_images(
+    request: Request, user, connection: dict, model: str, payload: dict, n: int = 1
+) -> list[str]:
+    """Images as data URLs. A generateContent request makes one, so ``n`` images are ``n`` requests."""
+
+    async def generate() -> list[str]:
+        async with metered_request(
+            await get_session(),
+            request,
+            user,
+            model_id=model,
+            provider='gemini',
+            retry_empty=False,  # How a blocked prompt is answered; asking again gets the same.
+            url=f'{connection["url"]}/models/{model}:generateContent',
+            json=payload,
+            headers={'Content-Type': 'application/json', 'x-goog-api-key': connection['key']},
+            ssl=AIOHTTP_CLIENT_SESSION_SSL,
+        ) as r:
+            await raise_for_provider_status(r)
+            response = await r.json(content_type=None)
+        images = get_gemini_images(response)
+        if not images:
+            raise no_image_error(get_gemini_refusal(response))
+        return images
+
+    return await gather_images(n, model, generate)
 
 
 @router.post('/generations')
@@ -600,16 +677,19 @@ async def image_generations(
     width, height = tuple(map(int, size.split('x')))
 
     metadata = metadata or {}
+    model = model or DEFAULT_IMAGE_MODELS.get(connection['type'], '')
+    params = get_image_params(connection['type'], model)
+    options = params.resolve({**form_data.model_dump(), 'aspect_ratio': form_data.aspect_ratio or form_data.size})
+    file_metadata = get_image_file_metadata(model, form_data.prompt, options, metadata)
 
     try:
         if connection['type'] == 'openai':
-            model = model or DEFAULT_OPENAI_IMAGE_MODEL
             headers, cookies = await get_headers_and_cookies(
                 request, connection['url'], connection['key'], connection['config'], metadata, user=user
             )
 
             url = f'{connection["url"]}/images/generations'
-            openai_size = form_data.size or connection_size
+            openai_size = form_data.size or get_openai_size(model, options) or connection_size
             # 512x512 is the stock IMAGE_SIZE, left over from DALL-E. GPT image models reject it,
             # so let them pick their own size unless the request asked for one.
             if (
@@ -621,11 +701,13 @@ async def image_generations(
             if connection_config.get('api_version'):
                 url = f'{url}?api-version={connection_config["api_version"]}'
 
+            request_count, image_count = (form_data.n, 1) if params.single else (1, form_data.n)
             data = {
                 'model': model,
                 'prompt': form_data.prompt,
-                'n': form_data.n,
+                'n': image_count,
                 **({'size': openai_size} if openai_size else {}),
+                **({'quality': options['quality']} if options.get('quality') else {}),
                 **(
                     {}
                     if re.match(
@@ -637,26 +719,26 @@ async def image_generations(
                 **(connection_config.get('params') or {}),
             }
 
-            session = await get_session()
-            async with metered_request(
-                session,
-                request,
-                user,
-                model_id=model,
-                provider='openai',
-                image_count=form_data.n or 1,
-                url=url,
-                json=data,
-                headers=headers,
-                cookies=cookies,
-                ssl=AIOHTTP_CLIENT_SESSION_SSL,
-            ) as r:
-                await raise_for_provider_status(r)
-                res = await r.json(content_type=None)
+            async def generate() -> list[dict]:
+                async with metered_request(
+                    await get_session(),
+                    request,
+                    user,
+                    model_id=model,
+                    provider='openai',
+                    image_count=image_count,
+                    url=url,
+                    json=data,
+                    headers=headers,
+                    cookies=cookies,
+                    ssl=AIOHTTP_CLIENT_SESSION_SSL,
+                ) as r:
+                    await raise_for_provider_status(r)
+                    return get_openai_images(await r.json(content_type=None))
 
             images = []
 
-            for image in res['data']:
+            for image in await gather_images(request_count, model, generate):
                 if image_url := image.get('url', None):
                     image_data, content_type = await get_image_data(
                         image_url,
@@ -667,72 +749,52 @@ async def image_generations(
                 else:
                     image_data, content_type = await get_image_data(image['b64_json'])
 
-                _, image_file = await upload_image(request, image_data, content_type, {**data, **metadata}, user)
+                _, image_file = await upload_image(request, image_data, content_type, file_metadata, user)
                 images.append(image_file)
             return images
 
         elif connection['type'] == 'gemini':
-            model = model or DEFAULT_GEMINI_IMAGE_MODEL
-            headers = {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': connection['key'],
-            }
+            # Imagen models answer :predict; every other one generateContent.
+            endpoint_method = connection_config.get('endpoint_method') or (
+                'predict' if 'imagen' in model else 'generateContent'
+            )
 
-            data = {}
-            endpoint_method = connection_config.get('endpoint_method') or ''
-
-            if endpoint_method in ('', 'predict'):
-                model = f'{model}:predict'
-                data = {
-                    'instances': {'prompt': form_data.prompt},
-                    'parameters': {
-                        'sampleCount': form_data.n,
-                        'outputOptions': {'mimeType': 'image/png'},
+            if endpoint_method == 'predict':
+                session = await get_session()
+                async with metered_request(
+                    session,
+                    request,
+                    user,
+                    model_id=model,
+                    provider='gemini',
+                    # :predict honours sampleCount, so one request makes every image.
+                    image_count=form_data.n,
+                    url=f'{connection["url"]}/models/{model}:predict',
+                    json={
+                        'instances': {'prompt': form_data.prompt},
+                        'parameters': {
+                            'sampleCount': form_data.n,
+                            'outputOptions': {'mimeType': 'image/png'},
+                        },
                     },
-                }
-
-            elif endpoint_method == 'generateContent':
-                model = f'{model}:generateContent'
-                data = {'contents': [{'parts': [{'text': form_data.prompt}]}]}
-
-            session = await get_session()
-            async with metered_request(
-                session,
-                request,
-                user,
-                model_id=model.removesuffix(':predict').removesuffix(':generateContent'),
-                provider='gemini',
-                # :predict honours sampleCount; generateContent returns one candidate.
-                image_count=(form_data.n or 1) if model.endswith(':predict') else 1,
-                url=f'{connection["url"]}/models/{model}',
-                json=data,
-                headers=headers,
-                ssl=AIOHTTP_CLIENT_SESSION_SSL,
-            ) as r:
-                await raise_for_provider_status(r)
-                res = await r.json(content_type=None)
+                    headers={'Content-Type': 'application/json', 'x-goog-api-key': connection['key']},
+                    ssl=AIOHTTP_CLIENT_SESSION_SSL,
+                ) as r:
+                    await raise_for_provider_status(r)
+                    res = await r.json(content_type=None)
+                results = [image['bytesBase64Encoded'] for image in res.get('predictions') or []]
+                if not results:
+                    raise no_image_error()
+            else:
+                results = await generate_gemini_images(
+                    request, user, connection, model, get_gemini_payload(form_data.prompt, options), form_data.n
+                )
 
             images = []
-
-            if model.endswith(':predict'):
-                for image in res['predictions']:
-                    image_data, content_type = await get_image_data(image['bytesBase64Encoded'])
-                    _, image_file = await upload_image(request, image_data, content_type, {**data, **metadata}, user)
-                    images.append(image_file)
-            elif model.endswith(':generateContent'):
-                for image in res['candidates']:
-                    for part in image['content']['parts']:
-                        if part.get('inlineData', {}).get('data'):
-                            image_data, content_type = await get_image_data(part['inlineData']['data'])
-                            _, image_file = await upload_image(
-                                request,
-                                image_data,
-                                content_type,
-                                {**data, **metadata},
-                                user,
-                            )
-                            images.append(image_file)
-
+            for result in results:
+                image_data, content_type = await get_image_data(result)
+                _, image_file = await upload_image(request, image_data, content_type, file_metadata, user)
+                images.append(image_file)
             return images
 
         elif connection['type'] == 'comfyui':
@@ -785,7 +847,7 @@ async def image_generations(
                     request,
                     image_data,
                     content_type,
-                    {**form_data.model_dump(exclude_none=True), **metadata},
+                    {**form_data.model_dump(exclude_none=True), **file_metadata},
                     user,
                 )
                 images.append(image_file)
@@ -837,7 +899,7 @@ async def image_generations(
                     request,
                     image_data,
                     content_type,
-                    {**data, 'info': res['info'], **metadata},
+                    {**data, 'info': res['info'], **file_metadata},
                     user,
                 )
                 images.append(image_file)
@@ -908,7 +970,10 @@ class EditImageForm(BaseModel):
     prompt: str
     model: str | None = None
     size: str | None = None
-    n: int | None = None
+    aspect_ratio: str | None = None
+    resolution: str | None = None
+    quality: str | None = None
+    n: int | None = Field(default=None, ge=1, le=MAX_IMAGES)
     negative_prompt: str | None = None
     background: str | None = None
 
@@ -965,6 +1030,12 @@ async def image_edits(
     size = None
     width, height = None, None
     metadata = metadata or {}
+    model = model or DEFAULT_IMAGE_MODELS.get(connection['type'], '')
+    params = get_image_params(connection['type'], model)
+    options = params.resolve(
+        {**form_data.model_dump(exclude={'image'}), 'aspect_ratio': form_data.aspect_ratio or form_data.size}
+    )
+    file_metadata = get_image_file_metadata(model, form_data.prompt, options, metadata)
 
     if 'x' in connection_size or (form_data.size and 'x' in form_data.size):
         size = form_data.size if form_data.size else connection_size
@@ -987,18 +1058,26 @@ async def image_edits(
 
     try:
         if connection['type'] == 'openai':
-            model = model or DEFAULT_OPENAI_IMAGE_MODEL
             headers, cookies = await get_headers_and_cookies(
                 request, connection['url'], connection['key'], connection['config'], metadata, user=user
             )
             # The edit is a multipart upload; aiohttp sets its own content type and boundary.
             headers.pop('Content-Type', None)
 
+            # What the user picked goes before the size of the connection.
+            if not form_data.size and (not size or options.get('aspect_ratio') or options.get('resolution')):
+                # A resolution alone keeps the shape of the image being edited.
+                source = form_data.image if isinstance(form_data.image, str) else form_data.image[0]
+                source_ratio = await asyncio.to_thread(get_image_ratio, source)
+                size = get_openai_size(model, options, source_ratio) or size
+
+            request_count, image_count = (form_data.n or 1, None) if params.single else (1, form_data.n)
             data = {
                 'model': model,
                 'prompt': form_data.prompt,
-                **({'n': form_data.n} if form_data.n else {}),
+                **({'n': image_count} if image_count else {}),
                 **({'size': size} if size else {}),
+                **({'quality': options['quality']} if options.get('quality') else {}),
                 **({'background': form_data.background} if form_data.background else {}),
                 **(
                     {}
@@ -1010,56 +1089,51 @@ async def image_edits(
                 ),
             }
 
-            files = []
-            if isinstance(form_data.image, str):
-                image = form_data.image
-                if ENABLE_OPENAI_IMAGE_EDIT_NORMALIZATION:
-                    image = await asyncio.to_thread(normalize_openai_edit_image_data_url, image)
-                files = [get_image_file_item(image)]
-            elif isinstance(form_data.image, list):
-                for img in form_data.image:
-                    if ENABLE_OPENAI_IMAGE_EDIT_NORMALIZATION:
-                        img = await asyncio.to_thread(normalize_openai_edit_image_data_url, img)
-                    files.append(get_image_file_item(img, 'image[]'))
+            # One image is sent as `image`, a list as `image[]`.
+            field = 'image' if isinstance(form_data.image, str) else 'image[]'
+            sources = [form_data.image] if isinstance(form_data.image, str) else form_data.image
+            if ENABLE_OPENAI_IMAGE_EDIT_NORMALIZATION:
+                sources = [await asyncio.to_thread(normalize_openai_edit_image_data_url, source) for source in sources]
 
             url_search_params = ''
             if connection_config.get('api_version'):
                 url_search_params += f'?api-version={connection_config["api_version"]}'
 
-            # Build multipart form data for aiohttp
-            form = aiohttp.FormData()
-            for key, value in data.items():
-                if isinstance(value, dict):
-                    form.add_field(key, JSONCodec.dumps(value))
-                else:
-                    form.add_field(key, str(value))
-            for param_name, (filename, file_obj, content_type_val) in files:
-                form.add_field(
-                    param_name,
-                    file_obj,
-                    filename=filename,
-                    content_type=content_type_val,
-                )
+            async def generate() -> list[dict]:
+                # Several requests run at once, and each reads its own copy of the files.
+                form = aiohttp.FormData()
+                for key, value in data.items():
+                    if isinstance(value, dict):
+                        form.add_field(key, JSONCodec.dumps(value))
+                    else:
+                        form.add_field(key, str(value))
+                for source in sources:
+                    param_name, (filename, file_obj, content_type_val) = get_image_file_item(source, field)
+                    form.add_field(
+                        param_name,
+                        file_obj,
+                        filename=filename,
+                        content_type=content_type_val,
+                    )
 
-            session = await get_session()
-            async with metered_request(
-                session,
-                request,
-                user,
-                model_id=model,
-                provider='openai',
-                image_count=form_data.n or 1,
-                url=f'{connection["url"]}/images/edits{url_search_params}',
-                headers=headers,
-                cookies=cookies,
-                data=form,
-                ssl=AIOHTTP_CLIENT_SESSION_SSL,
-            ) as r:
-                await raise_for_provider_status(r)
-                res = await r.json(content_type=None)
+                async with metered_request(
+                    await get_session(),
+                    request,
+                    user,
+                    model_id=model,
+                    provider='openai',
+                    image_count=image_count or 1,
+                    url=f'{connection["url"]}/images/edits{url_search_params}',
+                    headers=headers,
+                    cookies=cookies,
+                    data=form,
+                    ssl=AIOHTTP_CLIENT_SESSION_SSL,
+                ) as r:
+                    await raise_for_provider_status(r)
+                    return get_openai_images(await r.json(content_type=None))
 
             images = []
-            for image in res['data']:
+            for image in await gather_images(request_count, model, generate):
                 if image_url := image.get('url', None):
                     image_data, content_type = await get_image_data(
                         image_url,
@@ -1070,70 +1144,26 @@ async def image_edits(
                 else:
                     image_data, content_type = await get_image_data(image['b64_json'])
 
-                _, image_file = await upload_image(request, image_data, content_type, {**data, **metadata}, user)
+                _, image_file = await upload_image(request, image_data, content_type, file_metadata, user)
                 images.append(image_file)
             return images
 
         elif connection['type'] == 'gemini':
-            headers = {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': connection['key'],
-            }
-
-            model = f'{model}:generateContent'
-            data = {'contents': [{'parts': [{'text': form_data.prompt}]}]}
-
-            if isinstance(form_data.image, str):
-                data['contents'][0]['parts'].append(
-                    {
-                        'inline_data': {
-                            'mime_type': 'image/png',
-                            'data': form_data.image.split(',', 1)[1],
-                        }
-                    }
-                )
-            elif isinstance(form_data.image, list):
-                data['contents'][0]['parts'].extend(
-                    [
-                        {
-                            'inline_data': {
-                                'mime_type': 'image/png',
-                                'data': image.split(',', 1)[1],
-                            }
-                        }
-                        for image in form_data.image
-                    ]
-                )
-
-            session = await get_session()
-            async with metered_request(
-                session,
+            sources = [form_data.image] if isinstance(form_data.image, str) else form_data.image
+            results = await generate_gemini_images(
                 request,
                 user,
-                model_id=model.removesuffix(':generateContent'),
-                provider='gemini',
-                url=f'{connection["url"]}/models/{model}',
-                json=data,
-                headers=headers,
-                ssl=AIOHTTP_CLIENT_SESSION_SSL,
-            ) as r:
-                await raise_for_provider_status(r)
-                res = await r.json(content_type=None)
+                connection,
+                model,
+                get_gemini_payload(form_data.prompt, options, sources),
+                form_data.n or 1,
+            )
 
             images = []
-            for image in res['candidates']:
-                for part in image['content']['parts']:
-                    if part.get('inlineData', {}).get('data'):
-                        image_data, content_type = await get_image_data(part['inlineData']['data'])
-                        _, image_file = await upload_image(
-                            request,
-                            image_data,
-                            content_type,
-                            {**data, **metadata},
-                            user,
-                        )
-                        images.append(image_file)
-
+            for result in results:
+                image_data, content_type = await get_image_data(result)
+                _, image_file = await upload_image(request, image_data, content_type, file_metadata, user)
+                images.append(image_file)
             return images
 
         elif connection['type'] == 'comfyui':
@@ -1213,7 +1243,7 @@ async def image_edits(
                     request,
                     image_data,
                     content_type,
-                    {**form_data.model_dump(exclude_none=True), **metadata},
+                    {**form_data.model_dump(exclude_none=True), **file_metadata},
                     user,
                 )
                 images.append(image_file)

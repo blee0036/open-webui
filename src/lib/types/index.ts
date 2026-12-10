@@ -39,6 +39,8 @@ export type ChatContext = {
 	temporary: typeof import('$lib/stores').temporaryChat;
 	audioQueue: typeof import('$lib/stores').audioQueue;
 	submitPrompt?: (prompt: string) => void;
+	/** Puts an image in the chat's input, to describe a change to it. */
+	editImage?: (file: { id: string; name?: string; content_type?: string }) => void;
 	/** The folder the chat's file panel shows on a machine, if it shows one there. */
 	getCurrentDirectory?: (machineId: string | null) => string | undefined;
 };

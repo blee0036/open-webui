@@ -126,6 +126,23 @@ export type ImageModel = {
 	connection_name: string;
 	image_generation: boolean;
 	image_edit: boolean;
+	/** The model used when none is picked. */
+	default?: boolean;
+	/** What the model lets the user choose; an empty list means nothing. */
+	options?: {
+		aspect_ratios: string[];
+		resolutions: string[];
+		qualities: string[];
+		/** What automatic stands for, where the provider says. */
+		defaults: Partial<Record<'aspect_ratio' | 'resolution' | 'quality', string>>;
+		max_n: number;
+	};
+};
+export type ImageOptions = {
+	aspect_ratio?: string;
+	resolution?: string;
+	quality?: string;
+	n?: number;
 };
 export const imageModels: Writable<null | ImageModel[]> = writable(null);
 
@@ -252,6 +269,13 @@ export type DesktopEvent =
 	| (TetherEvent & {
 			handoff: { isCurrent: () => boolean; complete: (error?: string) => void };
 	  });
+/** An image request from the Images page, sent or left in the input by the next new chat. */
+export const pendingImageRequest: Writable<{
+	prompt: string;
+	files: any[];
+	modelId: string;
+	options: ImageOptions;
+} | null> = writable(null);
 export const desktopEvent: Writable<DesktopEvent | null> = writable(null);
 
 export const isLastActiveTab = writable(true);

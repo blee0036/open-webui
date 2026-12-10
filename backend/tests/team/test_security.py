@@ -655,6 +655,9 @@ async def test_team_mode_publishes_new_connection_models_once(monkeypatch):
         {'id': 'my-pipe', 'name': 'Pipe', 'owned_by': 'openai', 'pipe': {'type': 'pipe'}},
         {'id': 'arena-model', 'name': 'Arena', 'owned_by': 'arena', 'arena': True},
         {'id': 'bad id', 'name': 'Bad', 'owned_by': 'openai'},
+        # Image models cannot chat, so they stay out of the members' model list.
+        {'id': 'gpt-image-2.6-flare', 'name': 'Flare', 'owned_by': 'openai'},
+        {'id': 'nano-banana-3', 'name': 'Banana', 'owned_by': 'openai'},
     ]
 
     # Upstream behaviour outside team mode: nothing is written.
@@ -667,6 +670,13 @@ async def test_team_mode_publishes_new_connection_models_once(monkeypatch):
     assert rows['gpt-x'].user_id == admin.id and rows['gpt-x'].name == 'GPT X'
     assert rows['gpt-x'].meta.model_dump().get('defaultFeatureIds') == ['web_search']
     await check_model_access(user, rows['gpt-x'])
+
+    # Features the admin turned on for every model come along for models found later.
+    await Config.upsert({'models.default_metadata': {'defaultFeatureIds': ['image_generation']}})
+    later = [{'id': 'gpt-z', 'owned_by': 'openai'}]
+    assert await model_utils.publish_new_base_models(later, await Models.get_all_models())
+    rows = {row.id: row for row in await Models.get_all_models()}
+    assert rows['gpt-z'].meta.model_dump()['defaultFeatureIds'] == ['web_search', 'image_generation']
 
     # The admin's later choice (private here) is kept; the row is never rewritten.
     await AccessGrants.set_access_grants('model', 'gpt-x', [])

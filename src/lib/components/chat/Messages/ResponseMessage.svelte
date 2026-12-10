@@ -43,7 +43,7 @@
 
 	import Name from './Name.svelte';
 	import ProfileImage from './ProfileImage.svelte';
-	import Image from '$lib/components/common/Image.svelte';
+	import GeneratedImages from './GeneratedImages.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import RateComment from './RateComment.svelte';
 	import WebSearchResults from './ResponseMessage/WebSearchResults.svelte';
@@ -236,6 +236,15 @@
 		!(statusEntries.at(-1)?.hidden ?? false);
 	$: visibleResponseContent =
 		getOutputText(message.output) || removeAllDetails(message.content ?? '');
+	const isImageFile = (file: any) =>
+		file.type === 'image' ||
+		(file.type === 'file' && (file.content_type ?? '').startsWith('image/'));
+	let messageFiles: any[] = [];
+	$: messageFiles = message?.files ?? [];
+	$: generatedImages = messageFiles.filter(isImageFile);
+	$: otherFiles = messageFiles.filter(
+		(file) => ['video', 'file'].includes(file.type) && !isImageFile(file)
+	);
 	$: hasResponseContent = Boolean((message.content ?? '').trim() || message.output?.length);
 
 	let edit = false;
@@ -807,13 +816,15 @@
 							<StatusHistory statusHistory={message?.statusHistory} />
 						{/if}
 
-						{#if message?.files && message.files?.filter( (f) => ['image', 'video', 'file'].includes(f.type) ).length > 0}
+						{#if generatedImages.length > 0}
+							<GeneratedImages images={generatedImages} editable={!readOnly} />
+						{/if}
+
+						{#if otherFiles.length > 0}
 							<div class="my-1 w-full flex overflow-x-auto gap-2 flex-wrap">
-								{#each message.files.filter( (f) => ['image', 'video', 'file'].includes(f.type) ) as file}
+								{#each otherFiles as file}
 									<div>
-										{#if file.type === 'image' || (file?.content_type ?? '').startsWith('image/')}
-											<Image src={file.url} alt={file.name || $i18n.t('Generated Image')} />
-										{:else if file.type === 'video' || (file?.content_type ?? '').startsWith('video/')}
+										{#if file.type === 'video' || (file?.content_type ?? '').startsWith('video/')}
 											<!-- svelte-ignore a11y-media-has-caption -->
 											<video
 												src={file.url}

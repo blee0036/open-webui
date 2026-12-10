@@ -24,6 +24,9 @@ export const canUseChannels = ({ user, config }: SettingsAccessContext) =>
 	(user?.role === 'admin' || (user?.permissions?.features?.channels ?? true));
 export const canUseCalls = ({ user }: SettingsAccessContext) =>
 	user?.role === 'admin' || (user?.permissions?.chat?.call ?? true);
+export const canUseImages = ({ user, config }: SettingsAccessContext) =>
+	!!config?.features?.enable_image_generation &&
+	(user?.role === 'admin' || !!user?.permissions?.features?.image_generation);
 export const canUseWebSearch = ({ user, config }: SettingsAccessContext) =>
 	config?.features?.enable_web_search &&
 	(user?.role === 'admin' || user?.permissions?.features?.web_search);

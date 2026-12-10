@@ -24,6 +24,7 @@ from open_webui.routers import ollama, openai
 from open_webui.socket.utils import RedisDict
 from open_webui.utils.access_control import has_base_model_access
 from open_webui.utils.chat_variables import get_chat_variables_schema
+from open_webui.utils.images.presets import is_image_model
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.reasoning_presets import COMPACTION_KEY, preset_controls, preset_i18n
 from open_webui.utils.plugin import (
@@ -156,6 +157,7 @@ async def publish_new_base_models(models: list[dict], custom_models: list) -> bo
     has no configuration row yet gets one with a public read grant. Only missing rows
     are written: once the row exists, the admin's access settings (private, groups,
     disabled) are left alone. Deleting the row republishes the model on the next refresh.
+    Image models are left admin-only: they cannot chat, and are used through the image connections.
     New rows also turn web search on by default for new chats (the model decides when to search).
     """
     if not TEAM_PUBLIC_BASE_MODELS or not await Config.get('team.enabled'):
@@ -171,12 +173,18 @@ async def publish_new_base_models(models: list[dict], custom_models: list) -> bo
         and model.get('owned_by') in ('openai', 'ollama')
         and model['id'] not in configured
         and model['id'] not in _UNPUBLISHABLE_MODEL_IDS
+        and not is_image_model(model['id'])
     ]
     if not missing:
         return False
     owner = await Users.get_super_admin_user()
     if owner is None:
         return False
+    # Web search on by default for new chats, along with the admin's own defaults; a model's own
+    # list replaces the global one, so both have to be written here. Members can still switch
+    # them off per chat.
+    defaults = (await Config.get('models.default_metadata') or {}).get('defaultFeatureIds') or []
+    features = list(dict.fromkeys(['web_search', *defaults]))
     created = 0
     for model in missing:
         try:
@@ -184,8 +192,7 @@ async def publish_new_base_models(models: list[dict], custom_models: list) -> bo
                 ModelForm(
                     id=model['id'],
                     name=model.get('name') or model['id'],
-                    # Web search on by default for new chats; members can still switch it off per chat.
-                    meta=ModelMeta(defaultFeatureIds=['web_search']),
+                    meta=ModelMeta(defaultFeatureIds=features),
                     params=ModelParams(),
                     access_grants=[{'principal_type': 'user', 'principal_id': '*', 'permission': 'read'}],
                     commit_message='Published to all users (team workspace)',

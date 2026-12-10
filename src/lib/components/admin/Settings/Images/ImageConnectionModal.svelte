@@ -287,7 +287,10 @@
 			image_generation: config.capabilities?.image_generation ?? true,
 			image_edit: config.capabilities?.image_edit ?? true
 		};
-		accessGrants = structuredClone(config.access_grants ?? []);
+		// A new connection is open to everyone; Access narrows it down.
+		accessGrants = connection
+			? structuredClone(config.access_grants ?? [])
+			: [{ principal_type: 'user', principal_id: '*', permission: 'read' }];
 		modelIds = [...new Set<string>(config.model_ids ?? [])];
 
 		size = config.size ?? '';
@@ -593,11 +596,13 @@
 								<div class={`text-base-500 text-xs text-center py-2 px-10`}>
 									{#if connectionType === 'openai'}
 										{$i18n.t(
-											'Leave empty to include all image models from "{{url}}/models" endpoint, or {{model}} if it does not mark which models make images',
-											{ url, model: 'gpt-image-2' }
+											'Leave empty to list the GPT Image models of "{{url}}/models", and any others it marks as image models',
+											{ url }
 										)}
 									{:else if connectionType === 'gemini'}
-										{$i18n.t('Leave empty to use {{model}}', { model: 'imagen-3.0-generate-002' })}
+										{$i18n.t('Leave empty to list the Nano Banana models of "{{url}}/models"', {
+											url
+										})}
 									{:else if connectionType === 'comfyui'}
 										{$i18n.t('Leave empty to use the model set in the workflow')}
 									{:else}
@@ -779,7 +784,8 @@
 											bind:value={endpointMethod}
 											class="text-xs text-base-700 dark:text-base-300 bg-transparent pe-5 outline-hidden"
 										>
-											<option value="">predict</option>
+											<option value="">{$i18n.t('Auto')}</option>
+											<option value="predict">predict</option>
 											<option value="generateContent">generateContent</option>
 										</select>
 									</div>

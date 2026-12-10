@@ -28,6 +28,8 @@
 	import LogOutIcon from './icons/LogOut.svelte';
 	import MapIcon from './icons/Map.svelte';
 	import NotesIcon from './icons/Notes.svelte';
+	import PhotoIcon from '$lib/components/icons/Photo.svelte';
+	import { canUseImages } from '$lib/utils/settings-access';
 	import PinIcon from './icons/Pin.svelte';
 	import PinSlashIcon from './icons/PinSlash.svelte';
 	import Settings from '$lib/components/icons/Settings.svelte';
@@ -70,8 +72,25 @@
 	$: pinnedItems =
 		$settings?.pinnedMenuItems ??
 		($config?.features?.enable_team_workspaces
-			? ['projects', 'environment']
+			? ['projects', 'environment', 'images']
 			: DEFAULT_PINNED_ITEMS);
+
+	$: pages = [
+		...($config?.features?.enable_team_workspaces
+			? [
+					{ id: 'projects', label: 'Projects', href: '/projects', icon: WorkspaceIcon },
+					{
+						id: 'environment',
+						label: 'Work environment',
+						href: '/environment',
+						icon: WorkspaceIcon
+					}
+				]
+			: []),
+		...(canUseImages({ user: $user, config: $config })
+			? [{ id: 'images', label: 'Images', href: '/images', icon: PhotoIcon }]
+			: [])
+	];
 
 	const isPinned = (id: string) => {
 		return pinnedItems.includes(id);
@@ -267,34 +286,32 @@
 				<hr class="border-base-50/30 dark:border-base-800/30 my-0.5 mx-1 p-0" />
 			{/if}
 
-			{#if $config?.features?.enable_team_workspaces}
-				{#each [{ id: 'projects', label: 'Projects', href: '/projects' }, { id: 'environment', label: 'Work environment', href: '/environment' }] as item}
-					<div class="flex items-center rounded-xl hover:bg-gray-50/60 dark:hover:bg-gray-800/60">
-						<a
-							role="menuitem"
-							href={item.href}
-							class="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-2 text-[0.8125rem]"
-							on:click={() => {
-								show = false;
-								if ($mobile) showSidebar.set(false);
-							}}
+			{#each pages as item (item.id)}
+				<div class="flex items-center rounded-xl hover:bg-gray-50/60 dark:hover:bg-gray-800/60">
+					<a
+						role="menuitem"
+						href={item.href}
+						class="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-2 text-[0.8125rem]"
+						on:click={() => {
+							show = false;
+							if ($mobile) showSidebar.set(false);
+						}}
+					>
+						<svelte:component this={item.icon} className="size-3.5" /><span class="truncate"
+							>{$i18n.t(item.label)}</span
 						>
-							<WorkspaceIcon className="size-3.5" /><span class="truncate"
-								>{$i18n.t(item.label)}</span
-							>
-						</a>
-						{#if shiftKey}<button
-								type="button"
-								class="p-2"
-								aria-label={$i18n.t(isPinned(item.id) ? 'Unpin from Sidebar' : 'Pin to Sidebar')}
-								on:click={() => togglePin(item.id)}
-								>{#if isPinned(item.id)}<PinSlashIcon className="size-3.5" />{:else}<PinIcon
-										className="size-3.5"
-									/>{/if}</button
-							>{/if}
-					</div>
-				{/each}
-			{/if}
+					</a>
+					{#if shiftKey}<button
+							type="button"
+							class="p-2"
+							aria-label={$i18n.t(isPinned(item.id) ? 'Unpin from Sidebar' : 'Pin to Sidebar')}
+							on:click={() => togglePin(item.id)}
+							>{#if isPinned(item.id)}<PinSlashIcon className="size-3.5" />{:else}<PinIcon
+									className="size-3.5"
+								/>{/if}</button
+						>{/if}
+				</div>
+			{/each}
 			{#if $config?.features?.enable_quota}<a
 					role="menuitem"
 					href="/quota"

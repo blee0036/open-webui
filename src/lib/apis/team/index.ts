@@ -83,6 +83,8 @@ export const getMyQuota = () => teamRequest<QuotaSummary>('/team/quota/me');
 export type ModelPriceSummary = {
 	free: boolean;
 	per_call?: number;
+	/** `per_call` is for one image, and charged for every image of a call. */
+	per_image?: boolean;
 	input?: number;
 	output?: number;
 	long?: { above: number; input: number; output: number } | null;

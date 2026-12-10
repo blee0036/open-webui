@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getMachines } from '$lib/apis/machines';
 	import { resolveToolApprovalMode } from '$lib/utils/toolPermissions';
-	import type { AppLayoutContext, MachineContext } from '$lib/types';
+	import type { AppLayoutContext, ChatContext, MachineContext } from '$lib/types';
 	import { setChatContext } from './context';
 	import {
 		estimateRequestTokens,
@@ -60,8 +60,12 @@
 		showFileNavPath,
 		showFileNavDir,
 		chatRequestQueues,
-		desktopEvent
+		desktopEvent,
+		imageModels,
+		pendingImageRequest,
+		type ImageOptions
 	} from '$lib/stores';
+	import { getImageAttachment, getImageFeature } from '$lib/utils/images';
 	import { refreshChatList, refreshFolderChatLists, setChatTitle } from '$lib/stores/chatList';
 	import { updateFolderById } from '$lib/apis/folders';
 	import {
@@ -249,6 +253,7 @@
 		temporary: temporaryChat,
 		audioQueue,
 		submitPrompt: (prompt) => submitHandler(prompt),
+		editImage: (file) => editImage(file),
 		getCurrentDirectory: (machineId) => tabs?.getCurrentDirectory(machineId)
 	});
 	export let embeddedTitle = '';
@@ -520,6 +525,7 @@
 
 	let imageGenerationEnabled = false;
 	let selectedImageModelId = '';
+	let imageOptions: ImageOptions = {};
 	let videoGenerationEnabled = false;
 	let selectedVideoModelId = '';
 	let webSearchEnabled = false;
@@ -1059,6 +1065,7 @@
 		webSearchEnabled = input.webSearchEnabled ?? false;
 		imageGenerationEnabled = input.imageGenerationEnabled ?? false;
 		selectedImageModelId = input.selectedImageModelId ?? '';
+		imageOptions = input.imageOptions ?? {};
 		videoGenerationEnabled = input.videoGenerationEnabled ?? false;
 		selectedVideoModelId = input.selectedVideoModelId ?? '';
 		codeInterpreterEnabled = input.codeInterpreterEnabled ?? false;
@@ -1081,6 +1088,12 @@
 		} catch (e) {
 			return false;
 		}
+	};
+
+	const editImage: NonNullable<ChatContext['editImage']> = (file) => {
+		if (!files.some((item) => item.id === file.id)) files = [...files, getImageAttachment(file)];
+		imageGenerationEnabled = true;
+		messageInput?.focus();
 	};
 
 	const withSelectedText = (text: string) => {
@@ -1190,6 +1203,7 @@
 		imageGenerationEnabled = false;
 		codeInterpreterEnabled = false;
 		selectedImageModelId = '';
+		imageOptions = {};
 		videoGenerationEnabled = false;
 		selectedVideoModelId = '';
 
@@ -1236,6 +1250,7 @@
 		imageGenerationEnabled = false;
 		codeInterpreterEnabled = false;
 		selectedImageModelId = '';
+		imageOptions = {};
 		videoGenerationEnabled = false;
 		selectedVideoModelId = '';
 		prompt = '';
@@ -2605,6 +2620,7 @@
 				imageGenerationEnabled = false;
 				codeInterpreterEnabled = false;
 				selectedImageModelId = '';
+				imageOptions = {};
 				videoGenerationEnabled = false;
 				selectedVideoModelId = '';
 
@@ -3352,7 +3368,7 @@
 			? (structuredClone($selectedFolder) as FolderDetails)
 			: null;
 		const searchParams = url?.searchParams ?? new URLSearchParams();
-		const queuedPrompt = embedded ? null : $newChatPrompt;
+		let queuedPrompt = embedded ? null : $newChatPrompt;
 		if (queuedPrompt) newChatPrompt.set(null);
 		// A task's New chat opens its folder with ?task=, so the chat is linked to the task.
 		draftTaskId = embedded ? null : searchParams.get('task');
@@ -3654,6 +3670,15 @@
 					}
 				}
 			}
+		} else if ($pendingImageRequest && !embedded) {
+			const request = $pendingImageRequest;
+			pendingImageRequest.set(null);
+			files = request.files;
+			imageGenerationEnabled = true;
+			selectedImageModelId = request.modelId;
+			imageOptions = request.options;
+			messageInput?.setText(request.prompt);
+			queuedPrompt = request.prompt;
 		} else if (searchParams.get('q')) {
 			const q = searchParams.get('q') ?? '';
 
@@ -5456,14 +5481,12 @@
 		if ($config?.features)
 			features = {
 				voice: ($voiceCall && callMode === 'current') || !!bridge?.connected,
-				// A picked image model rides on the flag; plain true leaves the choice to the server.
+				// What was picked for images rides on the flag; plain true leaves it all to the server.
 				image_generation:
 					$config?.features?.enable_image_generation &&
 					($user?.role === 'admin' || $user?.permissions?.features?.image_generation) &&
 					imageGenerationEnabled
-						? selectedImageModelId
-							? { model: selectedImageModelId }
-							: true
+						? getImageFeature($imageModels, selectedImageModelId, imageOptions)
 						: false,
 				video_generation:
 					$config?.features?.enable_video_generation &&
@@ -6263,6 +6286,7 @@
 		selectedFilterIds,
 		imageGenerationEnabled,
 		selectedImageModelId,
+		imageOptions,
 		videoGenerationEnabled,
 		selectedVideoModelId,
 		webSearchEnabled,
@@ -6983,6 +7007,7 @@
 										bind:selectedFilterIds
 										bind:imageGenerationEnabled
 										bind:selectedImageModelId
+										bind:imageOptions
 										bind:videoGenerationEnabled
 										bind:selectedVideoModelId
 										bind:codeInterpreterEnabled
@@ -7120,6 +7145,7 @@
 										bind:selectedFilterIds
 										bind:imageGenerationEnabled
 										bind:selectedImageModelId
+										bind:imageOptions
 										bind:videoGenerationEnabled
 										bind:selectedVideoModelId
 										bind:codeInterpreterEnabled
@@ -7210,6 +7236,7 @@
 									bind:selectedFilterIds
 									bind:imageGenerationEnabled
 									bind:selectedImageModelId
+									bind:imageOptions
 									bind:videoGenerationEnabled
 									bind:selectedVideoModelId
 									bind:codeInterpreterEnabled

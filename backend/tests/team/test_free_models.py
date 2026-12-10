@@ -21,7 +21,8 @@ def test_price_summary_shows_base_and_long_context_rates():
         'output': 15.0,
         'long': {'above': 200000, 'input': 6.0, 'output': 22.5},
     }
-    assert price_summary('tier("image", fixed(0.04)) * image_count') == {'per_call': 0.04}
+    assert price_summary('tier("image", fixed(0.04)) * image_count') == {'per_call': 0.04, 'per_image': True}
+    assert price_summary('tier("request", fixed(0.04))') == {'per_call': 0.04}
     assert price_summary('p * 2 + c * 8', '0.5')['output'] == 4.0  # the multiplier is applied
 
 

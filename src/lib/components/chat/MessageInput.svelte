@@ -45,9 +45,10 @@
 		TTSWorker,
 		chatTabRequest,
 		visibleControls,
-		imageModels,
-		videoModels
+		videoModels,
+		type ImageOptions
 	} from '$lib/stores';
+	import { loadImageModels } from '$lib/utils/images';
 
 	import {
 		convertHeicToJpeg,
@@ -100,7 +101,6 @@
 
 	import XMark from '../icons/XMark.svelte';
 	import GlobeAlt from '../icons/GlobeAlt.svelte';
-	import Photo from '../icons/Photo.svelte';
 	import VideoCamera from '../icons/VideoCamera.svelte';
 	import Wrench from '../icons/Wrench.svelte';
 	import ArrowUpLeft from '../icons/ArrowUpLeft.svelte';
@@ -111,6 +111,7 @@
 	import InputVariablesModal from './MessageInput/InputVariablesModal.svelte';
 	import Voice from '../icons/Voice.svelte';
 	import Terminal from '../icons/Terminal.svelte';
+	import ImageOptionsMenu from './MessageInput/ImageOptionsMenu.svelte';
 	import IntegrationsMenu from './MessageInput/IntegrationsMenu.svelte';
 	import MachineMenu from './MessageInput/MachineMenu.svelte';
 	import PlusAlt from '../icons/PlusAlt.svelte';
@@ -258,6 +259,7 @@
 
 	export let imageGenerationEnabled = false;
 	export let selectedImageModelId = '';
+	export let imageOptions: ImageOptions = {};
 	export let videoGenerationEnabled = false;
 	export let selectedVideoModelId = '';
 	export let webSearchEnabled = false;
@@ -362,6 +364,7 @@
 		selectedFilterIds,
 		imageGenerationEnabled,
 		selectedImageModelId,
+		imageOptions,
 		videoGenerationEnabled,
 		selectedVideoModelId,
 		webSearchEnabled,
@@ -932,6 +935,8 @@
 		selectedModelIds.length === imageGenerationCapableModels.length &&
 		$config?.features?.enable_image_generation &&
 		($_user.role === 'admin' || $_user?.permissions?.features?.image_generation);
+	// Ahead of use, so the image settings open with the model's options.
+	$: if (showImageGenerationButton) void loadImageModels();
 
 	let showVideoGenerationButton = false;
 	$: showVideoGenerationButton =
@@ -2907,25 +2912,13 @@
 											</Tooltip>
 										{/if}
 
-										{#if showInputSelections && imageGenerationEnabled && showImageGenerationButton && $visibleControls['chat.selected_image_generation']}
-											<Tooltip
-												content={$imageModels?.find((model) => model.id === selectedImageModelId)
-													?.name ?? $i18n.t('Image')}
-												placement="top"
-											>
-												<button
-													aria-label={$i18n.t('Image')}
-													aria-pressed={imageGenerationEnabled}
-													on:click|preventDefault={() =>
-														(imageGenerationEnabled = !imageGenerationEnabled)}
-													type="button"
-													class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {imageGenerationEnabled
-														? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-700/10 border border-sky-200/40 dark:border-sky-500/20'
-														: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '}"
-												>
-													<Photo className="size-4" strokeWidth="1.75" />
-												</button>
-											</Tooltip>
+										<!-- Shown even when selections are hidden: the image settings are only here. -->
+										{#if imageGenerationEnabled && showImageGenerationButton && $visibleControls['chat.selected_image_generation']}
+											<ImageOptionsMenu
+												bind:modelId={selectedImageModelId}
+												bind:options={imageOptions}
+												onDisable={() => (imageGenerationEnabled = false)}
+											/>
 										{/if}
 
 										{#if showInputSelections && videoGenerationEnabled && showVideoGenerationButton && $visibleControls['chat.selected_video_generation']}

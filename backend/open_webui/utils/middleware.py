@@ -108,7 +108,7 @@ from open_webui.utils.filter import (
     get_filter_functions,
     process_filter_functions,
 )
-from open_webui.utils.images.connections import get_requested_image_model
+from open_webui.utils.images.connections import get_image_request_options, get_requested_image_model
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.mcp.apps import MCPAppResult
 from open_webui.utils.memory import (
@@ -1726,7 +1726,9 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
     image_metadata = {
         'message_id': metadata.get('message_id', None),
         **({'channel_id': chat_id.removeprefix('channel:')} if is_channel_chat else {'chat_id': chat_id}),
+        **({'temporary': True} if is_temporary_chat_id(chat_id) else {}),
     }
+    image_options = {'model': get_requested_image_model(metadata), **get_image_request_options(metadata)}
     machine_metadata = {**metadata, 'machine_id': machine_id_of(form_data)}
 
     if not is_saved_chat_id(chat_id):
@@ -1774,7 +1776,7 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
         try:
             images = await image_edits(
                 request=request,
-                form_data=EditImageForm(prompt=prompt, image=input_images, model=get_requested_image_model(metadata)),
+                form_data=EditImageForm(prompt=prompt, image=input_images, **image_options),
                 metadata=image_metadata,
                 user=user,
             )
@@ -1886,7 +1888,7 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
         try:
             images = await image_generations(
                 request=request,
-                form_data=CreateImageForm(prompt=prompt, model=get_requested_image_model(metadata)),
+                form_data=CreateImageForm(prompt=prompt, **image_options),
                 metadata=image_metadata,
                 user=user,
             )

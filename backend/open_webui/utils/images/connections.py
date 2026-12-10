@@ -20,6 +20,13 @@ from open_webui.models.groups import Groups
 from open_webui.models.users import UserModel
 from open_webui.utils.access_control import has_connection_access
 from open_webui.utils.headers import get_headers_and_cookies
+from open_webui.utils.images.presets import (
+    MAX_IMAGES,
+    PRESET_MODELS,
+    get_image_params,
+    is_preset_model,
+    preset_order,
+)
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.session_pool import get_session
 
@@ -34,8 +41,11 @@ IMAGE_CONNECTION_TYPES = ('openai', 'gemini', 'comfyui', 'automatic1111')
 # The auth types chat model connections offer; only OpenAI compatible image connections use more than a key.
 IMAGE_CONNECTION_AUTH_TYPES = ('none', 'bearer', 'session', 'system_oauth', 'microsoft_entra_id')
 
-DEFAULT_OPENAI_IMAGE_MODEL = 'gpt-image-2'
-DEFAULT_GEMINI_IMAGE_MODEL = 'imagen-3.0-generate-002'
+DEFAULT_OPENAI_IMAGE_MODEL = PRESET_MODELS['openai'][0]
+DEFAULT_GEMINI_IMAGE_MODEL = PRESET_MODELS['gemini'][0]
+DEFAULT_IMAGE_MODELS = {'openai': DEFAULT_OPENAI_IMAGE_MODEL, 'gemini': DEFAULT_GEMINI_IMAGE_MODEL}
+
+IMAGE_OPTIONS = ('aspect_ratio', 'resolution', 'quality')
 
 ImageCapability = Literal['image_generation', 'image_edit']
 
@@ -239,24 +249,33 @@ async def get_openai_connection_models(request: Request, connection: dict, user:
     ),
 )
 async def get_synced_image_models(request: Request, connection: dict, user: UserModel | None = None) -> list[dict]:
-    """The image models an OpenAI compatible connection with no model IDs offers, listed live so new ones
-    appear on their own. Servers that do not label image models (plain OpenAI, Azure) offer the default model."""
+    """The image models a connection with no model IDs offers, listed live so new ones appear on their own.
+    Servers that do not label image models (OpenAI, Gemini, new-api) offer the ones we have presets for, or
+    else the default model."""
+    from open_webui.routers.images import get_gemini_connection_models
+
+    connection_type = connection.get('type') or 'openai'
     try:
-        models = await get_openai_connection_models(request, connection, user)
+        if connection_type == 'gemini':
+            models = await get_gemini_connection_models(connection)
+        else:
+            models = await get_openai_connection_models(request, connection, user)
     except Exception as e:
         log.warning('Could not list image models from %s: %s', connection.get('url'), e)
         return []
 
-    if not any('image' in model for model in models):
-        return [{'id': ''}]
-    return [model for model in models if model['image']]
+    if connection_type == 'openai' and any('image' in model for model in models):
+        return [model for model in models if model['image']]
+
+    presets = [{'id': model['id']} for model in models if is_preset_model(connection_type, model['id'])]
+    return sorted(presets, key=lambda model: preset_order(model['id'])) or [{'id': ''}]
 
 
 async def get_image_models(request: Request, user: UserModel, *, bypass_access: bool = False) -> list[dict]:
     """Image models the user may use, across enabled connections. Each carries its connection for internal use.
 
-    A connection without model IDs offers its default: every image model an OpenAI compatible server
-    labels (LiteLLM), else the engine's default model, the model a ComfyUI workflow sets, or the
+    A connection without model IDs offers its default: every image model the server labels (LiteLLM) or
+    we have a preset for, else the engine's default model, the model a ComfyUI workflow sets, or the
     checkpoint AUTOMATIC1111 has loaded.
     """
     connections = await Config.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []
@@ -273,7 +292,7 @@ async def get_image_models(request: Request, user: UserModel, *, bypass_access: 
 
         if config.get('model_ids'):
             entries = [{'id': model_id} for model_id in config['model_ids']]
-        elif connection.get('type') == 'openai':
+        elif connection.get('type') in PRESET_MODELS:
             entries = await get_synced_image_models(request, connection, user)
         else:
             entries = [{'id': ''}]
@@ -292,10 +311,22 @@ async def get_image_models(request: Request, user: UserModel, *, bypass_access: 
                         capability: capabilities[capability] and entry.get(capability, True)
                         for capability in IMAGE_CAPABILITIES
                     },
+                    'options': get_image_params(
+                        connection.get('type') or '', model_id or DEFAULT_IMAGE_MODELS.get(connection.get('type'), '')
+                    ).public(),
                     'connection': connection,
                 }
             )
-    return models
+
+    # A gateway offers Nano Banana to both types of connection. With both added, its own one gets it.
+    native = {model['model'] for model in models if model['model'] and model['connection'].get('type') == 'gemini'}
+    return [
+        model
+        for model in models
+        if model['connection'].get('type') != 'openai'
+        or (model['connection'].get('config') or {}).get('model_ids')
+        or model['model'] not in native
+    ]
 
 
 def get_requested_model(metadata: dict | None, feature: str, meta_key: str) -> str | None:
@@ -315,6 +346,45 @@ def get_requested_image_model(metadata: dict | None) -> str | None:
     return get_requested_model(metadata, 'image_generation', 'imageModelId')
 
 
+def get_image_request_options(
+    metadata: dict | None, size: str | None = None, aspect_ratio: str | None = None, n: int | None = None
+) -> dict:
+    """The options of an image request, as form fields: what the user picked for this chat, else what the chat
+    model asked for (the other arguments)."""
+    requested = ((metadata or {}).get('features') or {}).get('image_generation')
+    requested = requested if isinstance(requested, dict) else {}
+
+    picked = {key: requested[key] for key in IMAGE_OPTIONS if requested.get(key) and isinstance(requested[key], str)}
+    if 'aspect_ratio' in picked or 'resolution' in picked:
+        # A size in pixels would override the pick; only its shape can still fill in for one.
+        aspect_ratio, size = aspect_ratio or size, None
+
+    picked_n = requested.get('n')
+    count = min(picked_n if isinstance(picked_n, int) and picked_n > 1 else int(n or 1), MAX_IMAGES)
+    return {'size': size, 'aspect_ratio': aspect_ratio, **picked, **({'n': count} if count > 1 else {})}
+
+
+DEFAULT_MODEL_CONFIG_KEYS: dict[ImageCapability, str] = {
+    'image_generation': IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY,
+    'image_edit': IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY,
+}
+
+
+def find_image_model(models: list[dict], value: str | None) -> dict | None:
+    """A model by its reference, else by its bare ID."""
+    if not value:
+        return None
+    return next((m for m in models if m['id'] == value), None) or next((m for m in models if m['model'] == value), None)
+
+
+def get_default_image_model(models: list[dict], capability: ImageCapability, config: dict) -> dict | None:
+    """The admin's default for the capability, else the first model the user can use for it."""
+    default = find_image_model(models, config.get(DEFAULT_MODEL_CONFIG_KEYS[capability]))
+    if default and default[capability]:
+        return default
+    return next((m for m in models if m[capability]), None)
+
+
 async def resolve_image_model(
     request: Request,
     user: UserModel,
@@ -332,15 +402,8 @@ async def resolve_image_model(
     """
     models = await get_image_models(request, user)
 
-    def find(value: str | None) -> dict | None:
-        if not value:
-            return None
-        return next((m for m in models if m['id'] == value), None) or next(
-            (m for m in models if m['model'] == value), None
-        )
-
     if model:
-        requested = find(model)
+        requested = find_image_model(models, model)
         if requested and requested[capability]:
             return requested['connection'], requested['model']
         if strict:
@@ -352,18 +415,9 @@ async def resolve_image_model(
             raise HTTPException(status_code=400, detail=detail)
         log.debug('Image model %s is not available to %s for %s; using the default', model, user.id, capability)
 
-    default_key = (
-        IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY
-        if capability == 'image_generation'
-        else IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY
-    )
-    default = find(await Config.get(default_key))
-    if default and default[capability]:
+    default = get_default_image_model(models, capability, await Config.get_many(*DEFAULT_MODEL_CONFIG_KEYS.values()))
+    if default:
         return default['connection'], default['model']
-
-    fallback = next((m for m in models if m[capability]), None)
-    if fallback:
-        return fallback['connection'], fallback['model']
 
     raise HTTPException(
         status_code=400,
