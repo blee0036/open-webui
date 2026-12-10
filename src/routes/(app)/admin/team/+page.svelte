@@ -1,9 +1,16 @@
 <script lang="ts">
-	import { getContext, onMount } from 'svelte';
+	import { getContext, onMount, tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { teamRequest, saveTeam, quotaDate } from '$lib/apis/team';
+	import {
+		getPriceableModels,
+		teamRequest,
+		saveTeam,
+		quotaDate,
+		type PriceableModel
+	} from '$lib/apis/team';
 	import PackagesPanel from '$lib/components/team/admin/PackagesPanel.svelte';
 	import MembersPanel from '$lib/components/team/admin/MembersPanel.svelte';
+	import UnpricedModels from '$lib/components/team/admin/UnpricedModels.svelte';
 	import EnterpriseAdmin from '$lib/components/team/EnterpriseAdmin.svelte';
 	import UsageDashboard from '$lib/components/team/usage/UsageDashboard.svelte';
 	import PriceSync from '$lib/components/team/PriceSync.svelte';
@@ -18,6 +25,35 @@
 		expression: 'tier("base", p * 3 + c * 15 + cr * 0.3 + cc * 3.75 + cc1h * 6)',
 		multiplier: '1'
 	};
+	// What a model without a price starts from: the numbers are left out, so it cannot be saved by accident.
+	const PRICE_TEMPLATES = {
+		image: { expression: 'tier("image", fixed()) * image_count', blank: 'fixed(' },
+		chat: { expression: 'tier("base", p *  + c * )', blank: 'p * ' }
+	};
+	let models: PriceableModel[] | null = null;
+	let expressionInput: HTMLTextAreaElement;
+	$: priced = new Set(prices.map((row) => row.model_id));
+	$: unpriced = (models ?? []).filter((model) => !priced.has(model.model_id));
+	$: template = (Object.keys(PRICE_TEMPLATES) as PriceableModel['kind'][]).find(
+		(kind) => PRICE_TEMPLATES[kind].expression === price.expression
+	);
+
+	async function loadModels() {
+		try {
+			models = await getPriceableModels();
+		} catch (e) {
+			error = String(e instanceof Error ? e.message : e);
+		}
+	}
+	async function setPriceOf(model: PriceableModel) {
+		const { expression, blank } = PRICE_TEMPLATES[model.kind];
+		price = { model_id: model.model_id, expression, multiplier: '1' };
+		priceReason = '';
+		await tick();
+		const position = expression.indexOf(blank) + blank.length;
+		expressionInput.focus();
+		expressionInput.setSelectionRange(position, position);
+	}
 	let audits: any[] = [];
 	let auditMore = false;
 	async function loadAudit() {
@@ -61,6 +97,7 @@
 				on:click={() => {
 					tab = item[0];
 					if (tab === 'audit') action(loadAudit, false);
+					if (tab === 'pricing') loadModels();
 				}}>{$i18n.t(item[1])}</button
 			>
 		{/each}
@@ -82,6 +119,11 @@
 						'New-API billing expressions. Token prices are USD per million tokens; fixed(x) is x USD per request. p: input not priced separately, c: output, cr: cache read, cc: cache write (short TTL), cc1h: Claude 1h write, cc12h: OpenAI 12h write, img / img_cr / img_o: image input / image cache read / image output, ai / ao: audio in / out, image_count: images requested. Categories you do not price stay in p / c. Use len (full input, including cache) for tier conditions.'
 					)}
 				</p>
+				{#if models}<UnpricedModels
+						models={unpriced}
+						selected={price.model_id}
+						on:pick={(event) => setPriceOf(event.detail)}
+					/>{/if}
 				<div class="space-y-2">
 					{#each prices as row}<button
 							class="w-full rounded-xl bg-gray-50 p-3 text-left text-sm dark:bg-gray-900"
@@ -123,8 +165,15 @@
 						rows="6"
 						required
 						bind:value={price.expression}
+						bind:this={expressionInput}
 					></textarea></label
-				><label class="block text-sm"
+				>{#if template}<p class="text-sm text-amber-700 dark:text-amber-300">
+						{template === 'image'
+							? $i18n.t('Put the price of one image in USD between the brackets of fixed().')
+							: $i18n.t(
+									'Put the input price after p * and the output price after c *, in USD per million tokens.'
+								)}
+					</p>{/if}<label class="block text-sm"
 					>{$i18n.t('Multiplier')}<input
 						class="field mt-2"
 						required
@@ -136,7 +185,9 @@
 						maxlength="500"
 						bind:value={priceReason}
 					/></label
-				><button class="primary" disabled={busy}>{$i18n.t('Save price version')}</button>
+				><button class="primary" disabled={busy || !!template}
+					>{$i18n.t('Save price version')}</button
+				>
 				<details class="text-sm text-gray-500">
 					<summary>{$i18n.t('Tier pricing examples')}</summary>
 					<pre

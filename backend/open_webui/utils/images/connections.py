@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import uuid
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from aiocache import cached
 from fastapi import HTTPException, Request
@@ -24,6 +25,7 @@ from open_webui.utils.images.presets import (
     MAX_IMAGES,
     PRESET_MODELS,
     get_image_params,
+    is_image_model,
     is_preset_model,
     preset_order,
 )
@@ -271,14 +273,61 @@ async def get_synced_image_models(request: Request, connection: dict, user: User
     return sorted(presets, key=lambda model: preset_order(model['id'])) or [{'id': ''}]
 
 
+async def get_chat_image_connections() -> list[dict]:
+    """Team mode: the chat model connections as image connections, which every member may use.
+
+    A gateway serves both kinds of model with one key, so it makes images without being added a second time.
+    """
+    if not await Config.get('team.enabled'):
+        return []
+    values = await Config.get_many('openai.enable', 'openai.api_base_urls', 'openai.api_keys', 'openai.api_configs')
+    if not values.get('openai.enable'):
+        return []
+    keys, configs = values.get('openai.api_keys') or [], values.get('openai.api_configs') or {}
+
+    connections = []
+    for idx, url in enumerate(values.get('openai.api_base_urls') or []):
+        chat_config = configs.get(str(idx), configs.get(url, {})) or {}
+        if not chat_config.get('enable', True) or chat_config.get('azure') or chat_config.get('provider') == 'azure':
+            continue
+        chat_models = chat_config.get('model_ids') or []
+        image_models = [model_id for model_id in chat_models if is_image_model(model_id)]
+        if chat_models and not image_models:
+            continue
+        try:
+            connections.append(
+                normalize_image_connection(
+                    {
+                        'id': f'chat-{idx}',
+                        'name': urlsplit(url).hostname or url,
+                        'type': 'openai',
+                        'url': url,
+                        'key': keys[idx] if idx < len(keys) else '',
+                        'config': {
+                            'model_ids': image_models,
+                            'auth_type': chat_config.get('auth_type'),
+                            'headers': chat_config.get('headers'),
+                            'access_grants': PUBLIC_ACCESS_GRANTS,
+                        },
+                    }
+                )
+            )
+        except ValueError as e:
+            log.debug('The chat connection %s cannot make images: %s', url, e)
+    return connections
+
+
 async def get_image_models(request: Request, user: UserModel, *, bypass_access: bool = False) -> list[dict]:
     """Image models the user may use, across enabled connections. Each carries its connection for internal use.
 
     A connection without model IDs offers its default: every image model the server labels (LiteLLM) or
     we have a preset for, else the engine's default model, the model a ComfyUI workflow sets, or the
-    checkpoint AUTOMATIC1111 has loaded.
+    checkpoint AUTOMATIC1111 has loaded. With no connection at all, the chat model connections stand in.
     """
     connections = await Config.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []
+    from_chat = not connections
+    if from_chat:
+        connections = await get_chat_image_connections()
     user_group_ids = {group.id for group in await Groups.get_groups_by_member_id(user.id, include_inherited=True)}
 
     models = []
@@ -296,6 +345,10 @@ async def get_image_models(request: Request, user: UserModel, *, bypass_access: 
             entries = await get_synced_image_models(request, connection, user)
         else:
             entries = [{'id': ''}]
+        if from_chat:
+            # Only models the gateway lists, and from the first one that does.
+            known = {model['model'] for model in models}
+            entries = [entry for entry in entries if entry['id'] and entry['id'] not in known]
 
         for entry in entries:
             model_id = entry['id']

@@ -19,6 +19,7 @@ from open_webui.models.team import (
 )
 from open_webui.models.users import User
 from open_webui.utils.auth import get_admin_user, get_verified_user
+from open_webui.utils.quota_models import get_billed_models
 from open_webui.utils.quota_periods import validate_reset
 from open_webui.utils.quota_pricing import (
     MAX_EXPRESSION_LENGTH,
@@ -440,6 +441,12 @@ async def prices(user=Depends(get_admin_user)):
         return [record(row) for row in (await db.execute(select(ModelPrice).order_by(ModelPrice.model_id))).scalars()]
 
 
+@router.get('/admin/prices/models')
+async def priceable_models(request: Request, user=Depends(get_admin_user)):
+    """Every chat and image model a price can be set for, priced or not."""
+    return await get_billed_models(request, user)
+
+
 def write_price(db, row, model_id, expression, multiplier, actor_id, reason, source=None):
     before = record(row) if row else None
     if not row:
@@ -512,7 +519,7 @@ async def sync_compare(form: SyncCompareForm, request: Request, user=Depends(get
         timeout=form.timeout,
         include_unchanged=form.include_unchanged,
     )
-    available = set((getattr(request.app.state, 'MODELS', None) or {}).keys())
+    available = {model['model_id'] for model in await get_billed_models(request, user)}
     for row in result['models']:
         row['available'] = row['model_id'] in available
     return result

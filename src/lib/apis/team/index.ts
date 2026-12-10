@@ -96,6 +96,10 @@ export type ModelPriceList = {
 };
 export const getModelPrices = () => teamRequest<ModelPriceList>('/team/prices');
 
+/** A model the administrator can set a price for. */
+export type PriceableModel = { model_id: string; kind: 'image' | 'chat' };
+export const getPriceableModels = () => teamRequest<PriceableModel[]>('/team/admin/prices/models');
+
 // New-API model ratio: 1× is $2 per million input tokens.
 export const USD_PER_RATIO = 2;
 export const priceRatio = (usdPerMillion = 0) =>

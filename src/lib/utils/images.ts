@@ -20,9 +20,9 @@ export const getSupportedImageCapabilities = (
 
 let loading: Promise<void> | null = null;
 
-/** Loads the image models and their options once, so the image settings open filled in. */
+/** Loads the image models and their options once, so the image settings open filled in. An empty list is retried. */
 export const loadImageModels = () => {
-	if (get(imageModels) !== null) return;
+	if (get(imageModels)?.length) return;
 	loading ??= getImageModels(localStorage.token)
 		.catch(() => [])
 		.then((models) => imageModels.set(models))

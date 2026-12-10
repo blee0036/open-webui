@@ -624,3 +624,90 @@ async def test_thumbnail_is_small_and_private(provider):
         with pytest.raises(HTTPException) as error:
             await get_thumbnail(image['id'], user=stranger, db=db)
         assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_models_to_price_are_listed_by_the_id_they_are_charged_as(provider):
+    from open_webui.utils.quota_models import get_billed_models
+
+    admin = await member('admin')
+    await connect(provider, 'openai', ['gpt-image-2.6-flare', 'nano-banana-3'])
+    await Config.upsert(
+        {
+            'openai.api_base_urls': ['https://a.invalid', 'https://b.invalid'],
+            'openai.api_configs': {'1': {'prefix_id': 'b'}},
+        }
+    )
+    asked = request()
+    asked.app.state.MODELS = {
+        'gpt-x': {'owned_by': 'openai', 'urlIdx': 0},
+        'b.gpt-y': {'owned_by': 'openai', 'urlIdx': 1},
+        'local': {'owned_by': 'ollama'},
+        # The chat connection lists an image model too.
+        'gpt-image-2.5-flare': {'owned_by': 'openai', 'urlIdx': 0},
+        # These are charged as the models they call.
+        'assistant': {'owned_by': 'openai', 'preset': True},
+        'my-pipe': {'owned_by': 'openai', 'pipe': {'type': 'pipe'}},
+        'arena-model': {'owned_by': 'arena', 'arena': True},
+        'auto': {'owned_by': 'router', 'router': True},
+    }
+    models = await get_billed_models(asked, admin)
+    assert [model['model_id'] for model in models if model['kind'] == 'image'] == [
+        'gpt-image-2.6-flare',
+        'gpt-image-2.5-flare',
+        'nano-banana-3',
+    ]
+    assert [model['model_id'] for model in models if model['kind'] == 'chat'] == ['gpt-x', 'gpt-y', 'local']
+
+    # Nobody can use the image connections while image generation is off.
+    await Config.upsert({'image_generation.enable': False})
+    models = await get_billed_models(asked, admin)
+    assert [model['model_id'] for model in models if model['kind'] == 'image'] == ['gpt-image-2.5-flare']
+
+
+@pytest.mark.asyncio
+async def test_chat_connections_make_images_when_no_image_connection_is_added(provider):
+    admin, user = await member('admin'), await member('user', role='user')
+    await Config.upsert(
+        {
+            'image_generation.enable': True,
+            'openai.enable': True,
+            'openai.api_base_urls': [f'{provider.url}/v1', f'{provider.url}/v1', 'https://down.invalid/v1'],
+            'openai.api_keys': ['fake-key', 'other-key', 'down'],
+            'openai.api_configs': {'2': {'enable': False}},
+        }
+    )
+
+    async def listed(who):
+        return [(model['connection_id'], model['model']) for model in await get_image_models(request(), who)]
+
+    # Outside team mode an image connection stays a deliberate choice.
+    assert await listed(admin) == []
+    await Config.upsert({'team.enabled': True})
+    everything = [
+        ('chat-0', 'gpt-image-2.6-sunburst'),
+        ('chat-0', 'gpt-image-2.5-flare'),
+        ('chat-0', 'gemini-nano-banana-3'),
+    ]
+    assert await listed(user) == everything
+    images = await image_generations(request(), CreateImageForm(prompt='cat', model='gpt-image-2.5-flare'), user=admin)
+    assert len(images) == 1 and provider.calls[-1]['model'] == 'gpt-image-2.5-flare'
+
+    # A connection limited to some models offers the image models among them, or none.
+    await Config.upsert(
+        {
+            'openai.api_configs': {
+                '0': {'model_ids': ['gpt-x']},
+                '1': {'model_ids': ['gpt-x', 'nano-banana-3']},
+                '2': {'enable': False},
+            }
+        }
+    )
+    assert await listed(user) == [('chat-1', 'nano-banana-3')]
+
+    # Any image connection, even one the user may not use, puts the administrator in charge.
+    await connect(provider, 'openai', ['gpt-image-2.6-flare'])
+    [connection] = await Config.get('images.connections')
+    connection['config']['access_grants'] = []
+    await Config.upsert({'images.connections': [connection]})
+    assert await listed(user) == []

@@ -49,7 +49,9 @@ async def upstream():
 
 
 def request(models=()):
-    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(MODELS={name: {} for name in models})))
+    return SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(MODELS={name: {'owned_by': 'openai'} for name in models}))
+    )
 
 
 @pytest.mark.asyncio

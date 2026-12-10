@@ -1,9 +1,15 @@
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
-	import { config, imageModels, type ImageModel, type ImageOptions } from '$lib/stores';
+	import { config, imageModels, user, type ImageModel, type ImageOptions } from '$lib/stores';
 	import { getImageModel, getSupportedImageOptions, loadImageModels } from '$lib/utils/images';
-	import { loadModelPrices, modelPrices } from '$lib/components/team/modelPrices';
+	import {
+		imagePriceLabel,
+		loadModelPrices,
+		modelPrices,
+		usdAmount
+	} from '$lib/components/team/modelPrices';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
+	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import Photo from '$lib/components/icons/Photo.svelte';
 
 	const i18n = getContext<any>('i18n');
@@ -19,6 +25,7 @@
 	let show = false;
 
 	onMount(() => void loadImageModels());
+	$: if (show) void loadImageModels();
 
 	$: model = getImageModel($imageModels, modelId);
 	$: defaultModel = getImageModel($imageModels, '');
@@ -51,28 +58,14 @@
 	$: if (show && $config?.features?.enable_quota) void loadModelPrices();
 	$: priceOf = (item?: ImageModel) =>
 		$modelPrices?.enabled && item ? $modelPrices.prices[item.model] : undefined;
-	$: priceLabel = (item?: ImageModel) => {
-		if (!$modelPrices?.enabled || !item?.model) return '';
-		const price = priceOf(item);
-		// Without a price, a plan that counts requests still makes the image and any other refuses to.
-		if (!price) return $modelPrices.unit === 'requests' ? '' : $i18n.t('No price');
-		if (price.free) return $i18n.t('Free');
-		if (price.per_call === undefined) return $i18n.t('Charged by tokens');
-		const amount = dollars(price.per_call);
-		return price.per_image
-			? $i18n.t('${{amount}} / image', { amount })
-			: $i18n.t('${{amount}} / call', { amount });
-	};
 	$: withPrice = (text: string, item?: ImageModel) =>
-		[text, priceLabel(item)].filter(Boolean).join(' · ');
+		[text, imagePriceLabel($modelPrices, item?.model, $i18n.t)].filter(Boolean).join(' · ');
 	// What sending costs; a plan that counts requests charges no money.
 	$: imagePrice = priceOf(model)?.per_image ? priceOf(model)?.per_call : undefined;
 	$: total =
 		imagePrice !== undefined && $modelPrices?.unit === 'credits'
-			? dollars(imagePrice * (picked.n ?? 1))
+			? usdAmount(imagePrice * (picked.n ?? 1))
 			: undefined;
-
-	const dollars = (amount: number) => Number(amount.toPrecision(3));
 
 	const set = (key: keyof ImageOptions, value?: string | number) => {
 		const { [key]: _, ...rest } = options;
@@ -105,12 +98,26 @@
 		<span data-input-label class="pe-1 text-xs whitespace-nowrap"
 			>{summary.join(' · ') || $i18n.t('Image')}</span
 		>
+		<ChevronDown className="me-1 size-3 shrink-0" strokeWidth="2" />
 	</button>
 
 	<div slot="content">
 		<div
 			class="app-dropdown-menu flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-xl border border-base-100 bg-base-0 p-3 text-sm shadow-lg dark:border-base-800 dark:bg-base-850 dark:text-base-0"
 		>
+			{#if $imageModels && !$imageModels.length}
+				<p class="text-xs leading-5 text-base-600 dark:text-base-300">
+					{#if $user?.role === 'admin'}
+						{$i18n.t(
+							'No image model is available. Check the image connections in the admin settings.'
+						)}
+						<a class="underline" href="/admin/settings/images">{$i18n.t('Open Settings')}</a>
+					{:else}
+						{$i18n.t('No image model is available. Please contact your administrator.')}
+					{/if}
+				</p>
+			{/if}
+
 			{#if ($imageModels ?? []).length > 1}
 				<label class="flex flex-col gap-1.5">
 					<span class="text-xs text-base-500">{$i18n.t('Image model')}</span>
@@ -169,26 +176,30 @@
 				</div>
 			{/each}
 
-			<div class="flex flex-col gap-1.5" role="group" aria-label={$i18n.t('Number of images')}>
-				<span class="text-xs text-base-500">{$i18n.t('Number of images')}</span>
-				<div class="flex gap-1">
-					{#each Array.from({ length: model?.options?.max_n ?? 4 }, (_, index) => index + 1) as n (n)}
-						<button
-							type="button"
-							aria-pressed={(picked.n ?? 1) === n}
-							class={chipClass((picked.n ?? 1) === n)}
-							on:click={() => set('n', n > 1 ? n : undefined)}>{n}</button
+			{#if !$imageModels || $imageModels.length}
+				<div class="flex flex-col gap-1.5" role="group" aria-label={$i18n.t('Number of images')}>
+					<span class="text-xs text-base-500">{$i18n.t('Number of images')}</span>
+					<div class="flex gap-1">
+						{#each Array.from({ length: model?.options?.max_n ?? 4 }, (_, index) => index + 1) as n (n)}
+							<button
+								type="button"
+								aria-pressed={(picked.n ?? 1) === n}
+								class={chipClass((picked.n ?? 1) === n)}
+								on:click={() => set('n', n > 1 ? n : undefined)}>{n}</button
+							>
+						{/each}
+					</div>
+					{#if total !== undefined}
+						<span class="text-xs text-base-500"
+							>{$i18n.t('Cost: ${{amount}}', { amount: total })}</span
 						>
-					{/each}
+					{:else if (picked.n ?? 1) > 1}
+						<span class="text-xs text-base-500"
+							>{$i18n.t('Every image is charged separately.')}</span
+						>
+					{/if}
 				</div>
-				{#if total !== undefined}
-					<span class="text-xs text-base-500"
-						>{$i18n.t('Cost: ${{amount}}', { amount: total })}</span
-					>
-				{:else if (picked.n ?? 1) > 1}
-					<span class="text-xs text-base-500">{$i18n.t('Every image is charged separately.')}</span>
-				{/if}
-			</div>
+			{/if}
 
 			{#if onDisable}
 				<button

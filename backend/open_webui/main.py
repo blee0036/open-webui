@@ -268,6 +268,7 @@ from open_webui.utils.chat_variables import (
 from open_webui.utils.embeddings import generate_embeddings
 from open_webui.utils.headers import get_headers_and_cookies
 from open_webui.utils.images.connections import migrate_legacy_image_config
+from open_webui.utils.images.presets import is_image_model
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.json_response import apply_orjson_http_json
 from open_webui.utils.logger import start_logger
@@ -885,9 +886,17 @@ async def get_models(
 ):
     all_models = await get_all_models(request, refresh=refresh, user=user)
 
-    # Keep filter pipelines off the model menu; they work backstage.
+    # Keep filter pipelines off the model menu; they work backstage. So do image models, which cannot chat.
     models = [
-        model for model in all_models if not ('pipeline' in model and model['pipeline'].get('type', None) == 'filter')
+        model
+        for model in all_models
+        if not ('pipeline' in model and model['pipeline'].get('type', None) == 'filter')
+        and not (
+            model.get('owned_by') == 'openai'
+            and not model.get('preset')
+            and not model.get('pipe')
+            and is_image_model(model['id'])
+        )
     ]
 
     # Chat requests resolve models by ID from request.app.state.MODELS, where

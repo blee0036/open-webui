@@ -46,6 +46,7 @@
 	import Cog6 from '$lib/components/icons/Cog6.svelte';
 	import { getChatContext } from '$lib/components/chat/context';
 	import { isMachine } from '$lib/utils/machines';
+	import { imagePriceLabel, loadModelPrices, modelPrices } from '$lib/components/team/modelPrices';
 
 	const { chatId } = getChatContext();
 
@@ -155,6 +156,7 @@
 				return groups;
 			}, {})
 	);
+	$: if (tab === 'image' && $config?.features?.enable_quota) void loadModelPrices();
 	$: selectedImageModel = imageModelOptions.find((model) => model.id === selectedImageModelId);
 	$: imageModelGroups = Object.entries(
 		imageModelOptions
@@ -185,7 +187,7 @@
 
 	const loadImageModels = async () => {
 		if (!showImageGenerationButton) return;
-		if ($_imageModels === null) {
+		if (!$_imageModels?.length) {
 			_imageModels.set(await getImageModels(localStorage.token).catch(() => []));
 		}
 		// A pick the user can no longer use (removed or restricted by an admin) falls back to the default.
@@ -995,9 +997,14 @@
 								</div>
 							</div>
 
-							{#if selectedImageModelId === model.id}
-								<Check className="size-3.5 shrink-0" strokeWidth="2" />
-							{/if}
+							<div class="flex shrink-0 items-center gap-1.5">
+								<span class="text-xs text-base-500"
+									>{imagePriceLabel($modelPrices, model.model, $i18n.t)}</span
+								>
+								{#if selectedImageModelId === model.id}
+									<Check className="size-3.5 shrink-0" strokeWidth="2" />
+								{/if}
+							</div>
 						</button>
 					{/each}
 				{:else}

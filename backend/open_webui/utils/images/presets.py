@@ -193,7 +193,7 @@ def is_preset_model(connection_type: str, model: str) -> bool:
 
 def is_image_model(model: str) -> bool:
     """Whether a model only makes images, so it is of no use as a chat model."""
-    return _model_name(model).startswith('gpt-image-') or is_preset_model('gemini', model)
+    return _model_name(model).startswith(('gpt-image-', 'chatgpt-image-')) or is_preset_model('gemini', model)
 
 
 def preset_order(model: str) -> tuple[int, str]:
