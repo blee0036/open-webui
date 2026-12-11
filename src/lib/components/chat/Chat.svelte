@@ -1743,6 +1743,8 @@
 		const event = machineEventName(type);
 		if (event === 'display_file') {
 			if (!data?.path) return;
+			// An image this message made is already in it; its file would cover the chat.
+			if (message?.files?.some((file: any) => file.machine_path === data.path)) return;
 			if (($settings?.machineFileDisplay ?? $settings?.terminalFileDisplay) === 'inline') return;
 			displayFileHandler(data.path, { showTabs, showFileNavPath }, { page: data?.page });
 		} else if (event === 'write_file' || event === 'replace_file_content') {

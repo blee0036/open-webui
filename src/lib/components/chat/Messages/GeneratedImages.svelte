@@ -39,10 +39,12 @@
 <div class="my-1 {images.length > 1 ? 'grid max-w-2xl grid-cols-2 items-start gap-2' : 'w-full'}">
 	{#each images as image}
 		{@const id = fileId(image)}
-		<div class="group/image relative w-fit">
+		<!-- The minimum leaves room for the buttons on a narrow image. -->
+		<div class="group/image relative w-fit min-w-40">
 			<Image
 				src={image.url}
 				alt={image.name || $i18n.t('Generated Image')}
+				imageClassName="max-h-[min(26rem,55vh)] max-w-full rounded-lg"
 				onError={() => (failed = { ...failed, [image.url]: true })}
 			/>
 			{#if !failed[image.url]}

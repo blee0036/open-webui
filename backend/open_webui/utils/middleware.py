@@ -1805,8 +1805,8 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
             )
 
             system_message_content = (
-                '<context>The edited images are shown in chat. Use machine_path with machine tools or '
-                f'display_file when available. Images: {JSONCodec.dumps(images)}</context>'
+                '<context>The user already sees the edited images in chat, so do not open them with display_file. '
+                f'For machine tools, use machine_path. Images: {JSONCodec.dumps(images)}</context>'
             )
         except Exception as e:
             log.debug(e)
@@ -1917,8 +1917,8 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
             )
 
             system_message_content = (
-                '<context>The generated images are shown in chat. Use machine_path with machine tools or '
-                f'display_file when available. Images: {JSONCodec.dumps(images)}</context>'
+                '<context>The user already sees the generated images in chat, so do not open them with '
+                f'display_file. For machine tools, use machine_path. Images: {JSONCodec.dumps(images)}</context>'
             )
         except Exception as e:
             log.debug(e)

@@ -340,7 +340,8 @@ async def generate_image(
         Omit it when editing to keep the shape of the original.
     :param n: How many variations to make of this prompt in one call, 1 to 4 (default 1)
     :param image_urls: Source image URLs or absolute file paths to modify or use as composition inputs (optional)
-    :return: Image URLs and, when a terminal is selected, machine_path for display_file or further processing.
+    :return: Image URLs and, when a terminal is selected, machine_path for further processing.
+        The images are shown to the user on their own.
     """
     if __request__ is None:
         return JSONCodec.dumps({'error': 'Request context not available'})
@@ -416,8 +417,8 @@ async def generate_image(
                 {
                     'status': 'success',
                     'message': (
-                        'The image is already visible in chat. Use machine_path with machine tools or '
-                        'display_file when available to continue the requested task.'
+                        'The user already sees the image in chat, so do not open it with display_file. '
+                        'If the task goes on, use machine_path with machine tools.'
                     ),
                     'images': images,
                 },
@@ -455,7 +456,8 @@ async def generate_video(
     :param size: Optional output size in WIDTHxHEIGHT pixels (e.g. "1280x720"), supported by the configured video model.
         Omit to use the configured default.
     :param image_url: Optional image to start the video from, as a URL from the conversation or a terminal path.
-    :return: Video URLs and, when a terminal is selected, machine_path for display_file or further processing.
+    :return: Video URLs and, when a terminal is selected, machine_path for further processing.
+        The videos are shown to the user on their own.
     """
     if __request__ is None:
         return JSONCodec.dumps({'error': 'Request context not available'})
@@ -518,8 +520,8 @@ async def generate_video(
                 {
                     'status': 'success',
                     'message': (
-                        'The video is already visible in chat. Use machine_path with machine tools or '
-                        'display_file when available to continue the requested task.'
+                        'The user already sees the video in chat, so do not open it with display_file. '
+                        'If the task goes on, use machine_path with machine tools.'
                     ),
                     'videos': videos,
                 },
