@@ -1,6 +1,16 @@
 // i18next-parser.config.ts
 import languages from './src/lib/i18n/locales/languages.json';
 
+// Intl gives a made-up locale (dg-DG) the plural rules of the machine's own language, so a Chinese
+// system writes no _one keys for it and CI's English one does, failing its clean-tree check.
+// English rules make every machine write what CI writes.
+const { PluralRules } = Intl;
+Intl.PluralRules = class extends PluralRules {
+	constructor(locales?: string | string[], options?: Intl.PluralRulesOptions) {
+		super(PluralRules.supportedLocalesOf(locales ?? []).length ? locales : 'en', options);
+	}
+} as typeof Intl.PluralRules;
+
 export default {
 	contextSeparator: '_',
 	createOldCatalogs: false,
