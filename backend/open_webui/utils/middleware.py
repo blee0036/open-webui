@@ -2091,6 +2091,13 @@ async def convert_url_images_to_base64(form_data, user=None):
                 new_content.append(item)
                 continue
 
+            # An image Open WebUI stores but cannot read any more (deleted, or no access) would reach the
+            # provider as its link, which it rejects; the model gets a note instead. Web links stay for it to fetch.
+            unavailable = {
+                'type': 'input_text' if item['type'] == 'input_image' else 'text',
+                'text': '[Image unavailable: it was deleted or cannot be read]',
+            }
+            remote = image_url.startswith(('http://', 'https://'))
             try:
                 base64_data = await get_image_base64_from_url(image_url, user=user)
                 if base64_data and isinstance(image_url_data, str):
@@ -2105,11 +2112,14 @@ async def convert_url_images_to_base64(form_data, user=None):
                             'image_url': image_url_payload,
                         }
                     )
-                else:
+                elif remote:
                     new_content.append(item)
+                else:
+                    log.warning('Image %s is unavailable; sending a note in its place', image_url[:100])
+                    new_content.append(unavailable)
             except Exception as e:
                 log.debug('Error converting image URL to base64: %s', e)
-                new_content.append(item)
+                new_content.append(item if remote else unavailable)
 
         message['content'] = new_content
 

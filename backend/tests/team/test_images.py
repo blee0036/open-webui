@@ -711,3 +711,38 @@ async def test_chat_connections_make_images_when_no_image_connection_is_added(pr
     connection['config']['access_grants'] = []
     await Config.upsert({'images.connections': [connection]})
     assert await listed(user) == []
+
+
+@pytest.mark.asyncio
+async def test_an_image_that_cannot_be_read_is_sent_as_a_note(provider):
+    from open_webui.utils.middleware import convert_url_images_to_base64
+
+    user = await member('admin')
+    await connect(provider, 'openai', ['gpt-image-2.6-flare'])
+    [image] = await image_generations(request(), CreateImageForm(prompt='cat'), user=user)
+    deleted = '/api/v1/files/6327d877-fffb-4d80-b5de-d62ccdc2e027/content'
+    form = {
+        'messages': [
+            {
+                'role': 'user',
+                'content': [
+                    {'type': 'text', 'text': 'look'},
+                    {'type': 'image_url', 'image_url': {'url': image['url']}},
+                    {'type': 'image_url', 'image_url': {'url': deleted}},
+                    {'type': 'image_url', 'image_url': {'url': 'https://images.test.invalid/cat.png'}},
+                ],
+            },
+            {
+                'role': 'tool',
+                'content': [{'type': 'input_text', 'text': 'ok'}, {'type': 'input_image', 'image_url': deleted}],
+            },
+        ]
+    }
+    await convert_url_images_to_base64(form, user=user)
+    note = '[Image unavailable: it was deleted or cannot be read]'
+    content = form['messages'][0]['content']
+    assert content[1]['image_url']['url'].startswith('data:image/png;base64,')
+    assert content[2] == {'type': 'text', 'text': note}
+    # A web link the server cannot fetch is left for the provider to fetch.
+    assert content[3] == {'type': 'image_url', 'image_url': {'url': 'https://images.test.invalid/cat.png'}}
+    assert form['messages'][1]['content'][1] == {'type': 'input_text', 'text': note}
