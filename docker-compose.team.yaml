@@ -96,6 +96,9 @@ services:
       SANDBOX_AGENT_WAIT_SECONDS: ${SANDBOX_AGENT_WAIT_SECONDS:-60}
       # How often home-volume sizes are measured for the per-package sandbox storage limit (soft).
       SANDBOX_DISK_SCAN_SECONDS: ${SANDBOX_DISK_SCAN_SECONDS:-300}
+      # Each running sandbox gets a /28 network from this range (4096 in a /16); Docker's own pools
+      # hold only about 30 networks. Change it if the host's network already uses these addresses.
+      SANDBOX_SUBNET_POOL: ${SANDBOX_SUBNET_POOL:-10.213.0.0/16}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - team-sandbox-state:/state

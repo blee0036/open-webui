@@ -6,6 +6,7 @@ scoped by the trusted WebUI server and protected by per-network firewall rules.
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import os
 import re
@@ -66,6 +67,14 @@ STATUS_WAIT_LIMIT = 300
 # WebUI has no tool-call timeout by default, so an unbounded wait looks like a hung command.
 AGENT_WAIT = float(os.environ.get('SANDBOX_AGENT_WAIT_SECONDS', '60'))
 MONITOR_SECONDS = float(os.environ.get('SANDBOX_MONITOR_SECONDS', '20'))
+# Each running workspace gets a /28 network from this range (4096 in a /16). Docker's own default pools
+# hold only about 30 networks. Change it if the host's network already uses these addresses.
+try:
+    SUBNET_POOL = ipaddress.IPv4Network(os.environ.get('SANDBOX_SUBNET_POOL', '10.213.0.0/16'))
+except ValueError:
+    SUBNET_POOL = None
+if SUBNET_POOL is None or SUBNET_POOL.prefixlen > 28:
+    raise RuntimeError('SANDBOX_SUBNET_POOL must be an IPv4 range of /28 or larger, such as 10.213.0.0/16')
 # Home volumes have no kernel quota; their sizes are measured this often (a soft limit).
 DISK_SCAN_SECONDS = float(os.environ.get('SANDBOX_DISK_SCAN_SECONDS', '300'))
 state_dir = Path(os.environ.get('SANDBOX_STATE_DIR', '/state'))
@@ -352,14 +361,29 @@ def configure_firewall(api, row, runtime, network):
     return runtime.attrs['NetworkSettings']['Networks'][network.name]['IPAddress']
 
 
-def runtime_matches_settings(runtime):
-    host = runtime.attrs.get('HostConfig') or {}
-    return (
-        BROWSER_ENV in ((runtime.attrs.get('Config') or {}).get('Env') or [])
-        and host.get('Memory') == MEMORY
-        and host.get('MemorySwap') == MEMORY + SWAP
-        and host.get('NanoCpus') == int(CPUS * 1_000_000_000)
-    )
+def free_subnet(api):
+    """The first /28 of SANDBOX_SUBNET_POOL that no Docker network on this host uses."""
+    used = []
+    for network in api.networks.list():
+        for config in (network.attrs.get('IPAM') or {}).get('Config') or []:
+            with contextlib.suppress(KeyError, TypeError, ValueError):
+                used.append(ipaddress.ip_network(config['Subnet'], strict=False))
+    for subnet in SUBNET_POOL.subnets(new_prefix=28):
+        if not any(subnet.overlaps(other) for other in used if other.version == 4):
+            return subnet
+    raise RuntimeError(f'Every sandbox network in SANDBOX_SUBNET_POOL ({SUBNET_POOL}) is in use. Set a larger range.')
+
+
+def remove_network(network):
+    """Detach what is still connected (this controller, the egress proxy) and drop the network."""
+    if any(network.attrs.get('Labels', {}).get(k) != v for k, v in LABEL.items()):
+        return
+    network.reload()
+    for container_id in network.attrs.get('Containers') or {}:
+        with contextlib.suppress(docker.errors.NotFound):
+            network.disconnect(container_id, force=True)
+    with contextlib.suppress(docker.errors.NotFound):
+        network.remove()
 
 
 def start_runtime(row):
@@ -370,7 +394,10 @@ def start_runtime(row):
             if any(network.attrs.get('Labels', {}).get(k) != v for k, v in LABEL.items()):
                 raise RuntimeError('Refusing to reuse an unlabelled network')
         except docker.errors.NotFound:
-            network = api.networks.create(network_name, internal=True, labels=LABEL)
+            pool = docker.types.IPAMPool(subnet=str(free_subnet(api)))
+            network = api.networks.create(
+                network_name, internal=True, labels=LABEL, ipam=docker.types.IPAMConfig(pool_configs=[pool])
+            )
         proxy_url = 'http://127.0.0.1:3128'
         if row['public']:
             egress = api.containers.get(PROXY)
@@ -380,8 +407,8 @@ def start_runtime(row):
                 egress.reload()
             proxy_url = 'http://' + egress.attrs['NetworkSettings']['Networks'][network_name]['IPAddress'] + ':3128'
         runtime = container_for(api, row)
-        if runtime is not None and runtime.status != 'running' and not runtime_matches_settings(runtime):
-            # Settings are baked into the container at creation; apply changes on the next start.
+        if runtime is not None and runtime.status != 'running':
+            # Stopping removes the runtime, so this one was left by a crash; it may name a removed network.
             runtime.remove()  # The home volume is kept.
             runtime = None
         if runtime is None:
@@ -431,13 +458,23 @@ def start_runtime(row):
             raise
 
 
-def stop_runtime(row, recreate=False):
+def stop_runtime(row):
+    """Remove the runtime and its network; the home volume is kept.
+
+    A network exists only while its runtime runs, so stopped workspaces hold no subnet. The runtime's
+    root filesystem is read-only: only the home volume holds data, and the next start creates the
+    container afresh with current settings.
+    """
     with client() as api:
         runtime = container_for(api, row)
         if runtime:
             runtime.stop(timeout=5)
-            if recreate:
-                runtime.remove()  # Never remove the persistent home volume here.
+            runtime.remove()  # Never remove the persistent home volume here.
+        try:
+            network = api.networks.get(name(row))
+        except docker.errors.NotFound:
+            return
+        remove_network(network)
 
 
 async def ensure(row, wait=None):
@@ -652,12 +689,18 @@ async def idle_monitor():
 async def lifespan(app):
     if not KEY:
         raise RuntimeError('SANDBOX_CONTROLLER_KEY is required')
-    # Stop only this controller's labelled runtimes; preserve all volumes on recovery.
+    # Remove only this controller's labelled runtimes and networks; preserve all volumes on recovery.
+    labels = {'label': [f'{key}={value}' for key, value in LABEL.items()]}
     with client() as api:
-        for container in api.containers.list(filters={'label': [f'{key}={value}' for key, value in LABEL.items()]}):
+        for container in api.containers.list(all=True, filters=labels):
             # Stopped without a final refresh, so its probe answers may be stale.
             forget_workspace_probes(container.name.removeprefix(NAMESPACE + '-ws-'))
             await asyncio.to_thread(container.stop, timeout=5)
+            await asyncio.to_thread(container.remove)
+        # Earlier versions kept every workspace's network, from Docker's pools, until those ran out.
+        for network in api.networks.list(filters=labels):
+            if network.name.startswith(NAMESPACE + '-ws-'):
+                await asyncio.to_thread(remove_network, network)
     state.execute("UPDATE workspace SET status='stopped', error=NULL")
     state.commit()
     task = asyncio.create_task(idle_monitor())
@@ -780,7 +823,7 @@ async def apply_control(row, form):
                     await task
         async with lock, lifecycle(row), docker_lock:
             await refresh_probes(row)
-            await docker_call(stop_runtime, row, form.action != 'stop')
+            await docker_call(stop_runtime, row)
             if form.action == 'clear':
                 forget_workspace_probes(identifier)
                 with client() as api:

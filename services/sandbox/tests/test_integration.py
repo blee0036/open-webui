@@ -187,9 +187,13 @@ def test_upload_python_artifacts_persistence_isolation_and_limits(controller):
     limits = runtime['HostConfig']
     assert limits['Memory'] == 2 * 1024**3 and limits['NanoCpus'] == 1_000_000_000
     assert limits['PidsLimit'] == 128 and limits['ReadonlyRootfs'] and limits['CapDrop'] == ['ALL']
+    network = namespace + '-ws-' + workspace['id']
     for action in ('stop', 'recreate'):
         call('POST', '/workspaces/alice/project-a', json={'action': action})
+        # Docker's default pools hold about 30 networks, so a stopped workspace gives its network back.
+        assert not docker('network', 'ls', '-q', '--filter', f'name=^{network}$')
         wait_running(call)
+        assert docker('network', 'ls', '-q', '--filter', f'name=^{network}$')
         assert 'Jan,10' in call('GET', prefix + '/files/read', params={'path': '/home/user/data.csv'}).json()['content']
     for user, project in (('bob', 'project-a'), ('alice', 'project-b')):
         wait_running(call, user, project)

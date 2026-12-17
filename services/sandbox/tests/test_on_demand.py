@@ -86,18 +86,6 @@ def test_memory_swap_and_cpu_settings(monkeypatch):
     assert (module.MEMORY, module.SWAP, module.CPUS) == (4 * 1024**3, 8 * 1024**3, 2.0)
     assert module.parse_bytes('512m') == 512 * 1024**2
     assert module.parse_bytes('1.5Gi') == int(1.5 * 1024**3)
-
-    def runtime(memory, swap, cpus):
-        return SimpleNamespace(
-            attrs={
-                'Config': {'Env': [module.BROWSER_ENV]},
-                'HostConfig': {'Memory': memory, 'MemorySwap': memory + swap, 'NanoCpus': int(cpus * 1e9)},
-            }
-        )
-
-    assert module.runtime_matches_settings(runtime(4 * 1024**3, 8 * 1024**3, 2))
-    # A stopped container made with old limits is recreated on its next start (home volume kept).
-    assert not module.runtime_matches_settings(runtime(2 * 1024**3, 0, 1))
     with pytest.raises(RuntimeError):
         controller(monkeypatch, SANDBOX_MEMORY='64m')
 
@@ -185,3 +173,134 @@ def test_terminal_takeover_ends_when_the_last_terminal_closes(monkeypatch):
         assert identifier not in module.manual and identifier not in module.pinned
 
     asyncio.run(scenario())
+
+
+class FakeDocker:
+    """The Docker calls that stopping and startup cleanup make, recorded in order."""
+
+    def __init__(self, module, containers=(), networks=()):
+        self.calls, self.label = [], dict(module.LABEL)
+        self.items = {name: self.container(name, status) for name, status in containers}
+        self.nets = {name: self.network(name) for name in networks}
+        self.containers = SimpleNamespace(get=self.get, list=self.list)
+        self.networks = SimpleNamespace(get=self.get_network, list=lambda filters=None: list(self.nets.values()))
+
+    def container(self, name, status):
+        calls = self.calls
+        return SimpleNamespace(
+            name=name,
+            status=status,
+            labels=self.label,
+            stop=lambda timeout: calls.append(('stop', name)),
+            remove=lambda: calls.append(('remove', name)),
+        )
+
+    def network(self, name, subnet=None):
+        calls, label = self.calls, self.label
+        network = SimpleNamespace(name=name, attrs={'Labels': label, 'IPAM': {'Config': [{'Subnet': subnet}]}})
+
+        def reload():
+            network.attrs = {'Labels': label, 'Containers': {'controller': {}, 'egress': {}}}
+
+        network.reload = reload
+        network.disconnect = lambda container, force: calls.append(('disconnect', name, container))
+        network.remove = lambda: calls.append(('remove network', name))
+        return network
+
+    def get(self, name):
+        if name not in self.items:
+            raise docker.errors.NotFound(name)
+        return self.items[name]
+
+    def list(self, all=False, filters=None):
+        return [item for item in self.items.values() if all or item.status == 'running']
+
+    def get_network(self, name):
+        if name not in self.nets:
+            raise docker.errors.NotFound(name)
+        return self.nets[name]
+
+    def close(self):
+        pass
+
+
+def test_a_stopped_workspace_gives_its_network_back(monkeypatch):
+    """Docker's default pools hold about 30 networks, so only running workspaces keep one."""
+    module = controller(monkeypatch)
+    row = module.get_workspace('u1', 'project-1')
+    name = module.name(row)
+    api = FakeDocker(module, containers=[(name, 'running')], networks=[name])
+    monkeypatch.setattr(module.docker, 'from_env', lambda timeout: api)
+
+    module.stop_runtime(row)
+    assert api.calls == [
+        ('stop', name),
+        ('remove', name),
+        ('disconnect', name, 'controller'),
+        ('disconnect', name, 'egress'),
+        ('remove network', name),
+    ]
+
+    # A workspace that never got its network (its start failed) stops without error.
+    other = module.get_workspace('u1', 'project-2')
+    api.calls.clear()
+    module.stop_runtime(other)
+    assert api.calls == []
+
+
+def test_startup_removes_runtimes_and_the_networks_earlier_versions_kept(monkeypatch):
+    module = controller(monkeypatch)
+    prefix = module.NAMESPACE + '-ws-'
+    api = FakeDocker(
+        module,
+        containers=[(prefix + 'a', 'running'), (prefix + 'b', 'exited')],
+        networks=[prefix + 'a', prefix + 'b', prefix + 'old', module.NAMESPACE + '-other'],
+    )
+    monkeypatch.setattr(module.docker, 'from_env', lambda timeout: api)
+
+    async def start():
+        async with module.lifespan(module.app):
+            pass
+
+    asyncio.run(start())
+    assert [call for call in api.calls if call[0] == 'remove'] == [('remove', prefix + 'a'), ('remove', prefix + 'b')]
+    removed = [call[1] for call in api.calls if call[0] == 'remove network']
+    assert removed == [prefix + 'a', prefix + 'b', prefix + 'old']  # Not another network with the label.
+
+
+def test_each_workspace_network_gets_a_free_subnet_of_its_own(monkeypatch):
+    """Docker's default pools hold about 30 networks; the controller's range holds 4096."""
+    module = controller(monkeypatch)
+    row = module.get_workspace('u1', 'project-1')
+    api = FakeDocker(module)
+    for name, subnet in (
+        ('owui-ws-a', '10.213.0.0/28'),
+        ('owui-ws-b', '10.213.0.16/28'),
+        ('someone-else', '10.213.0.32/27'),  # Any network on the host, not only ours.
+        ('bridge', '172.17.0.0/16'),
+        ('v6', 'fd00::/64'),
+    ):
+        api.nets[name] = api.network(name, subnet)
+    created = []
+
+    def create(name, **kwargs):
+        created.append((name, kwargs['ipam']['Config'][0]['Subnet'], kwargs['internal']))
+        raise RuntimeError('stop here')
+
+    api.networks.create = create
+    monkeypatch.setattr(module.docker, 'from_env', lambda timeout: api)
+    with pytest.raises(RuntimeError, match='stop here'):
+        module.start_runtime(row)
+    assert created == [(module.name(row), '10.213.0.64/28', True)]
+
+
+def test_a_full_subnet_range_and_a_bad_one_are_explained(monkeypatch):
+    module = controller(monkeypatch, SANDBOX_SUBNET_POOL='10.9.0.0/27')
+    api = FakeDocker(module)
+    api.nets['x'] = api.network('x', '10.9.0.0/27')
+    monkeypatch.setattr(module.docker, 'from_env', lambda timeout: api)
+    with pytest.raises(RuntimeError, match=r'SANDBOX_SUBNET_POOL \(10.9.0.0/27\) is in use'):
+        module.start_runtime(module.get_workspace('u1', 'project-1'))
+    for value in ('10.9.0.0/29', '10.9.0.1/16', 'fd00::/64', 'nonsense'):
+        with pytest.raises(RuntimeError, match='SANDBOX_SUBNET_POOL must be'):
+            controller(monkeypatch, SANDBOX_SUBNET_POOL=value)
