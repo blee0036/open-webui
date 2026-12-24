@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
@@ -87,7 +88,7 @@
 		await action(async () => {
 			for (const file of files) {
 				const index = shouldIndexProjectReference(file);
-				const uploaded = await uploadFile(localStorage.token, file, null, index, index);
+				const uploaded = await uploadFile(getAccessToken(), file, null, index, index);
 				if (!uploaded || uploaded.error)
 					throw new Error(uploaded?.error || $i18n.t('File processing failed'));
 				await saveTeam(`/projects/${project!.id}/files`, { file_id: uploaded.id }, 'POST');
@@ -97,7 +98,7 @@
 		});
 	}
 	async function downloadReference(id: string, name: string) {
-		const blob = await getFileBlobById(localStorage.token, id);
+		const blob = await getFileBlobById(getAccessToken(), id);
 		const url = URL.createObjectURL(blob);
 		const anchor = document.createElement('a');
 		anchor.href = url;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { createEventDispatcher, getContext, onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import Modal from '$lib/components/common/Modal.svelte';
@@ -136,7 +137,7 @@
 				default_effective_at: toTimestamp(effective)
 			});
 			await load();
-			config.set(await getBackendConfig(localStorage.token));
+			config.set(await getBackendConfig(getAccessToken()));
 			dispatch('change');
 		});
 

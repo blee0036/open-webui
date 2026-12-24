@@ -1,3 +1,4 @@
+import { getAccessToken } from '$lib/stores/session';
 import { get } from 'svelte/store';
 import { v4 as uuidv4 } from 'uuid';
 import { getImageModels } from '$lib/apis/images';
@@ -23,7 +24,7 @@ let loading: Promise<void> | null = null;
 /** Loads the image models and their options once, so the image settings open filled in. An empty list is retried. */
 export const loadImageModels = () => {
 	if (get(imageModels)?.length) return;
-	loading ??= getImageModels(localStorage.token)
+	loading ??= getImageModels(getAccessToken())
 		.catch(() => [])
 		.then((models) => imageModels.set(models))
 		.finally(() => (loading = null));

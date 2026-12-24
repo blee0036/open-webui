@@ -1,3 +1,4 @@
+import { getAccessToken } from '$lib/stores/session';
 import { WEBUI_API_BASE_URL } from '$lib/constants';
 
 export type QuotaPlan = {
@@ -56,7 +57,7 @@ export async function teamRequest<T = any>(path: string, options: RequestInit = 
 		...options,
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${localStorage.token}`,
+			...(getAccessToken() && { Authorization: `Bearer ${getAccessToken()}` }),
 			...options.headers
 		}
 	});

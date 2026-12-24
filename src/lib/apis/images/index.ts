@@ -273,7 +273,7 @@ export const getImageLibrary = async (
 ): Promise<{ items: LibraryImage[]; next: string | null }> => {
 	const params = new URLSearchParams({ ...(before && { before }), ...(q && { q }) });
 	const res = await fetch(`${IMAGES_API_BASE_URL}/library?${params}`, {
-		headers: { Accept: 'application/json', authorization: `Bearer ${token}` }
+		headers: { Accept: 'application/json', ...(token && { authorization: `Bearer ${token}` }) }
 	});
 	const data = await res.json().catch(() => null);
 	if (!res.ok) throw data?.detail ?? 'Server connection failed';

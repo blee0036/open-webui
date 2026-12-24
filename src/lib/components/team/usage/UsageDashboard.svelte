@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
@@ -173,7 +174,7 @@
 			const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
 			const response = await fetch(
 				`${WEBUI_API_BASE_URL}/team/admin/usage/report?month=${reportMonth}&tz=${encodeURIComponent(tz)}`,
-				{ headers: { Authorization: `Bearer ${localStorage.token}` } }
+				{ headers: { ...(getAccessToken() && { Authorization: `Bearer ${getAccessToken()}` }) } }
 			);
 			if (!response.ok) {
 				const body = await response.json().catch(() => null);

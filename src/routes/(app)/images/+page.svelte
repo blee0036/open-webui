@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
@@ -61,7 +62,7 @@
 		const current = ++request;
 		loading = true;
 		try {
-			const page = await getImageLibrary(localStorage.token, {
+			const page = await getImageLibrary(getAccessToken(), {
 				before: more ? next : null,
 				q: query.trim()
 			});
@@ -95,7 +96,7 @@
 			const key = ++referenceKey;
 			const preview = URL.createObjectURL(file);
 			references = [...references, { key, file, preview, id: '', failed: false }];
-			uploadFile(localStorage.token, file, null, false)
+			uploadFile(getAccessToken(), file, null, false)
 				.then((uploaded) => {
 					if (!uploaded?.id) throw $i18n.t('Failed to upload file.');
 					references = references.map((item) =>
@@ -148,7 +149,7 @@
 		const image = selected;
 		if (!image) return;
 		try {
-			await deleteFileById(localStorage.token, image.id);
+			await deleteFileById(getAccessToken(), image.id);
 			images = images.filter((item) => item.id !== image.id);
 			showDetails = false;
 		} catch (e) {

@@ -94,7 +94,7 @@ async def test_bridge_disables_hidden_asr_and_gates_each_asr_and_response(monkey
     monkeypatch.setattr(
         realtime, 'get_verified_user_by_token', AsyncMock(return_value=SimpleNamespace(id='speaker', role='admin'))
     )
-    monkeypatch.setattr(realtime.Models, 'get_model_by_id', AsyncMock(return_value=None))
+    monkeypatch.setattr(realtime, 'get_model_info', AsyncMock(return_value=None))
     monkeypatch.setattr(realtime, 'BYPASS_MODEL_ACCESS_CONTROL', True)
     app = FastAPI()
     app.state.MODELS = {'chat': {'id': 'chat'}}

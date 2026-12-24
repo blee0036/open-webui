@@ -195,7 +195,7 @@ async def link_identity(connection_id: str, form: IdentityLinkForm, user=Depends
             )
             target = await db.get(User, form.user_id)
             auth = await db.get(Auth, form.user_id)
-            if not target or not auth or not auth.active or target.role not in {'user', 'admin'}:
+            if not target or not auth or target.archived_at or target.role not in {'user', 'admin'}:
                 raise HTTPException(400, 'Choose an active existing account')
             row = (
                 await db.execute(
@@ -370,7 +370,7 @@ async def bind_identity(connection, profile):
                 user = await db.get(User, identity.user_id)
                 auth = await db.get(Auth, identity.user_id)
                 # 'pending' still signs in so the user sees the awaiting-approval screen.
-                if not user or not auth or not auth.active or user.role not in {'pending', 'user', 'admin'}:
+                if not user or not auth or user.archived_at or user.role not in {'pending', 'user', 'admin'}:
                     raise HTTPException(403, 'This account is disabled')
                 identity.profile = {
                     key: profile[key] for key in ('name', 'email', 'enterprise_email') if key in profile
@@ -394,7 +394,7 @@ async def bind_identity(connection, profile):
                     created_at=now,
                 )
                 db.add(user)
-                auth = Auth(id=user_id, email=email, password=password, active=True, session_stamp=str(uuid.uuid4()))
+                auth = Auth(id=user_id, email=email, password=password, session_stamp=str(uuid.uuid4()))
                 db.add(auth)
                 db.add(QuotaAccount(user_id=user_id, pending_inherit=False))
                 db.add(

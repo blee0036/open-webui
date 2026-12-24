@@ -169,7 +169,7 @@ async def member(identifier, role='admin'):
             updated_at=0,
         )
         db.add(row)
-        db.add(Auth(id=identifier, email=row.email, password='unused', active=True))
+        db.add(Auth(id=identifier, email=row.email, password='unused'))
         await db.commit()
         return UserModel.model_validate(row)
 

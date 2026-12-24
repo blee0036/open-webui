@@ -1,3 +1,4 @@
+import { getAccessToken } from '$lib/stores/session';
 import { WEBUI_API_BASE_URL } from '$lib/constants';
 
 export type InboxItem = {
@@ -40,7 +41,10 @@ export type InboxPage = {
 export async function inboxRequest<T>(path: string, method = 'GET'): Promise<T> {
 	const response = await fetch(`${WEBUI_API_BASE_URL}/notifications/inbox${path}`, {
 		method,
-		headers: { Authorization: `Bearer ${localStorage.token}`, Accept: 'application/json' }
+		headers: {
+			...(getAccessToken() && { Authorization: `Bearer ${getAccessToken()}` }),
+			Accept: 'application/json'
+		}
 	});
 	if (!response.ok) {
 		const error = await response.json().catch(() => ({}));

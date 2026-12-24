@@ -51,7 +51,7 @@ async def member(identifier, role='user'):
             updated_at=0,
         )
         db.add(row)
-        db.add(Auth(id=identifier, email=row.email, password='unused', active=True, session_stamp='original'))
+        db.add(Auth(id=identifier, email=row.email, password='unused', session_stamp='original'))
         await db.commit()
         return UserModel.model_validate(row)
 
@@ -97,7 +97,7 @@ async def test_sso_identity_not_email_and_wrong_tenant(monkeypatch):
     assert error.value.status_code == 403
     assert 'tenant_key: wrong' in error.value.detail  # copyable into the allowlist
     async with get_async_db() as db:
-        (await db.get(Auth, user.id)).active = False
+        (await db.get(User, user.id)).archived_at = int(time.time())
         await db.commit()
     with pytest.raises(HTTPException):
         await sso.bind_identity(one, profile)
@@ -541,8 +541,8 @@ async def test_personal_model_preset_cannot_bypass_base_model_acl(monkeypatch):
     from open_webui.utils.access_control import check_model_access
 
     user = await member('preset-owner')
-    base = SimpleNamespace(id='admin-model', user_id='admin', base_model_id=None)
-    preset = SimpleNamespace(id='my-preset', user_id=user.id, base_model_id=base.id)
+    base = SimpleNamespace(id='admin-model', user_id='admin', base_model_id=None, is_active=True)
+    preset = SimpleNamespace(id='my-preset', user_id=user.id, base_model_id=base.id, is_active=True)
     monkeypatch.setattr(Models, 'get_model_by_id', AsyncMock(return_value=base))
     with pytest.raises(HTTPException) as error:
         await check_model_access(user, preset)

@@ -23,7 +23,15 @@ export type MachineContext = {
 
 export type AppLayoutContext = {
 	openPageTab?: (tab: { href: string; label: string; inSplit?: boolean }) => void;
+	openSessionTab?: (session: {
+		kind: 'browser' | 'terminal' | 'desktop';
+		machineId: string;
+		sessionId?: string;
+		url?: string;
+		chatId: string;
+	}) => void;
 	openProfile?: (userId: string) => void;
+	runInTerminal?: (command: string) => void;
 	initNewChat?: (options?: {
 		preserveTabs?: boolean;
 		preserveInput?: boolean;
@@ -39,10 +47,21 @@ export type ChatContext = {
 	temporary: typeof import('$lib/stores').temporaryChat;
 	audioQueue: typeof import('$lib/stores').audioQueue;
 	submitPrompt?: (prompt: string) => void;
-	/** Puts an image in the chat's input, to describe a change to it. */
-	editImage?: (file: { id: string; name?: string; content_type?: string }) => void;
 	/** The folder the chat's file panel shows on a machine, if it shows one there. */
 	getCurrentDirectory?: (machineId: string | null) => string | undefined;
+	/**
+	 * Puts an image in the chat's input, ready to send with the change to make: a generated
+	 * image by its file ({ id, name, content_type }), or one edited in the preview as an attachment.
+	 */
+	editImage?: (file: object) => void;
+};
+
+export type LibraryContext = {
+	libraryCounts: import('svelte/store').Writable<{
+		notes: number | null;
+		canvases: number | null;
+		artifacts: number | null;
+	}>;
 };
 
 export type WorkspaceContext = {

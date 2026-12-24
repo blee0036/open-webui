@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
@@ -34,12 +35,9 @@
 	let reload = 0;
 	let refreshing = false;
 	$: context = scope === 'personal' ? 'local:personal-workspace' : `project:${scope}`;
-	$: connection = resolveMachineTarget(
-		selector,
-		$machines ?? [],
-		typeof localStorage !== 'undefined' ? localStorage.token : '',
-		{ chatId: context }
-	);
+	$: connection = resolveMachineTarget(selector, $machines ?? [], getAccessToken(), {
+		chatId: context
+	});
 	$: managed = selector === 'managed';
 	$: disk = managed ? workspace?.disk : undefined;
 	$: diskPercent = usagePercent(disk?.used, disk?.limit);
@@ -113,7 +111,7 @@
 			if (!downloaded) throw new Error($i18n.t('File is unavailable'));
 			const file = new File([downloaded.blob], downloaded.filename, { type: downloaded.blob.type });
 			const index = shouldIndexProjectReference(file);
-			const uploaded = await uploadFile(localStorage.token, file, null, index, index);
+			const uploaded = await uploadFile(getAccessToken(), file, null, index, index);
 			if (!uploaded || uploaded.error)
 				throw new Error(uploaded?.error || $i18n.t('File processing failed'));
 			await saveTeam(`/projects/${scope}/files`, { file_id: uploaded.id }, 'POST');
