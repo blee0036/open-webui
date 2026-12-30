@@ -54,8 +54,8 @@
 	let editor: any = null;
 	let note = '';
 	const TIMEZONES = [
-		'Asia/Shanghai',
 		'Asia/Singapore',
+		'Asia/Shanghai',
 		'Asia/Tokyo',
 		'Asia/Hong_Kong',
 		'Europe/London',
@@ -69,7 +69,7 @@
 		allowance: 10 * CREDITS_PER_USD,
 		reset: {
 			kind: 'month',
-			timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai',
+			timezone: 'Asia/Singapore',
 			days: 30
 		},
 		archived: false,

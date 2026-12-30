@@ -142,17 +142,17 @@ def billing_row(user, hour, cost, model='gpt'):
 
 
 def test_monthly_billing_is_sparse_ordered_and_exact():
-    zone = ZoneInfo('Asia/Shanghai')
+    zone = ZoneInfo('Asia/Singapore')
     start = int(quota_usage.month_bounds('2026-12', zone)[0].timestamp())  # 2026-11-30 16:00 UTC
     day = 86400
     rows = [
         billing_row('b', start + 2 * day, 100_000),
         billing_row('b', start + 2 * day + 3600, 200_000, 'other'),  # same day, another model
-        billing_row('a', start, 12_345_000),  # first hour of the month in Shanghai
+        billing_row('a', start, 12_345_000),  # first hour of the month in Singapore
         billing_row('a', start + 2 * day, 76_778_450),
         billing_row('c', start + 3 * day, 0),  # free model: never listed
         billing_row('gone', start + 28 * day, 300_000),  # deleted account
-        billing_row('a', start - 3600, 9_000_000),  # last hour of November in Shanghai
+        billing_row('a', start - 3600, 9_000_000),  # last hour of November in Singapore
         billing_row('d', start + 9 * day, 300_000),  # ties with 'gone' and 'b'
     ]
     users = {
@@ -264,7 +264,7 @@ async def test_monthly_billing_api_answers_admins_and_its_own_key(monkeypatch):
             {'code': 400, 'message': 'Invalid month format, use YYYY-MM', 'reason': 'INVALID_MONTH'},
         )
 
-    zone = ZoneInfo('Asia/Shanghai')
+    zone = ZoneInfo('Asia/Singapore')
     start = int(quota_usage.month_bounds('2026-12', zone)[0].timestamp())
     async with get_async_db() as db:
         for identifier, email, info in (

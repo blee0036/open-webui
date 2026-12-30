@@ -111,7 +111,7 @@ openssl rand -hex 32
 | `SANDBOX_SUBNET_POOL`        | 沙盒网络用的地址段，默认 `10.213.0.0/16`。见下方说明                          |
 | `TEAM_IMAGE_TAG`             | 镜像版本，默认 `latest`。正式环境建议固定为 `sha-<提交号>` 或 `vX.Y.Z`        |
 | `TEAM_BILLING_API_KEY`       | 一般留空。财务系统读取按月账单用的专用密钥，见 [5.4](#billing-api)            |
-| `TEAM_BILLING_TIMEZONE`      | 按月账单按哪个时区分月、分日，默认 `Asia/Shanghai`                            |
+| `TEAM_BILLING_TIMEZONE`      | 按月账单按哪个时区分月、分日，默认 `Asia/Singapore`                           |
 
 其余配置项保持默认即可：
 
@@ -396,7 +396,7 @@ New-API 那边还要注意两点：没配价格的模型不会出现在列表里
 2. 重启服务：`docker compose --env-file .env.team -f docker-compose.team.yaml up -d open-webui`。
 3. 财务系统请求时带上请求头 `x-api-key: <这个值>`。
 
-日期按 `TEAM_BILLING_TIMEZONE`（默认 `Asia/Shanghai`）划分。字段、统计口径和错误码见 [按月账单 API 文档](ADMIN_MONTHLY_BILLING_API.md)。
+日期按 `TEAM_BILLING_TIMEZONE`（默认 `Asia/Singapore`）划分。字段、统计口径和错误码见 [按月账单 API 文档](ADMIN_MONTHLY_BILLING_API.md)。
 
 <a id="sso"></a>
 

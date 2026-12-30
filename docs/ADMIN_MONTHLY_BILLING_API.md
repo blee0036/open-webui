@@ -14,7 +14,7 @@
 | 响应格式 | `application/json`                                                                          |
 | 计费币种 | `USD`（固定）                                                                               |
 | 费用口径 | 每次请求结算时按模型价格算出的美元花销（与「我的额度」「用量统计」里的花销相同），见第 5 节 |
-| 统计时区 | 环境变量 `TEAM_BILLING_TIMEZONE`，默认 `Asia/Shanghai`，不能通过参数覆盖                    |
+| 统计时区 | 环境变量 `TEAM_BILLING_TIMEZONE`，默认 `Asia/Singapore`，不能通过参数覆盖                   |
 
 ---
 
@@ -118,7 +118,7 @@ TEAM_BILLING_API_KEY=<上一步的输出>
 6. **月边界与时区**
    - 自然月按半开区间 `[YYYY-MM-01 00:00, 次月 1 日 00:00)`，用 `TEAM_BILLING_TIMEZONE` 的本地时间。
    - 数据来自按小时汇总的用量表。单次请求明细默认 90 天后删除（`QUOTA_ENTRY_RETENTION_DAYS`），小时汇总永久保留，所以任何历史月份都能查。
-   - 整点偏移的时区（如 `Asia/Shanghai`、`UTC`）完全精确。半点时区（如 `Asia/Kolkata`）跨午夜的那一个小时整体归到前一天。
+   - 整点偏移的时区（如 `Asia/Singapore`、`Asia/Shanghai`、`UTC`）完全精确。半点时区（如 `Asia/Kolkata`）跨午夜的那一个小时整体归到前一天。
 7. **实时性**
    - 请求结算时立即写入，当月数据是实时的。
 

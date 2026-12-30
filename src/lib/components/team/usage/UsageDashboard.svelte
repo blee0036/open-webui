@@ -171,9 +171,8 @@
 	async function downloadReport() {
 		downloading = true;
 		try {
-			const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
 			const response = await fetch(
-				`${WEBUI_API_BASE_URL}/team/admin/usage/report?month=${reportMonth}&tz=${encodeURIComponent(tz)}`,
+				`${WEBUI_API_BASE_URL}/team/admin/usage/report?month=${reportMonth}&tz=Asia/Singapore`,
 				{ headers: { ...(getAccessToken() && { Authorization: `Bearer ${getAccessToken()}` }) } }
 			);
 			if (!response.ok) {

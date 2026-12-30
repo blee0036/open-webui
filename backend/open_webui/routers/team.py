@@ -792,7 +792,7 @@ async def admin_usage_logs(
 @router.get('/admin/usage/report')
 async def admin_usage_report(
     month: str = Query(pattern=r'^\d{4}-(0[1-9]|1[0-2])$'),
-    tz: str = Query('Asia/Shanghai', max_length=64),
+    tz: str = Query('Asia/Singapore', max_length=64),
     user=Depends(get_admin_user),
 ):
     try:
