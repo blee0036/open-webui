@@ -1,4 +1,5 @@
-"""Usage log and statistics: per-request token/cost columns, the hourly rollup and the monthly report.
+"""Usage log and statistics: per-request token/cost columns, the hourly rollup, the monthly report
+and the monthly billing API.
 
 Every settled request is normalized once, at settlement, into quota_entry's token and cost columns
 and added to quota_usage_hourly. Request rows are purged after QUOTA_ENTRY_RETENTION_DAYS; the hourly
@@ -11,6 +12,7 @@ exactly that; request-count plans charge one request but still show what it woul
 import datetime as dt
 import time
 from collections import defaultdict
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from open_webui.models.team import QuotaUsageHourly
@@ -275,3 +277,51 @@ def render_monthly_report(title, month, tz, rows, users, now=None):
             lines.append('无按日统计数据。')
         lines.append('')
     return '\n'.join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Monthly billing (JSON, in the shape of sub2api's /api/v1/admin/usage/monthly-billing)
+# ---------------------------------------------------------------------------
+
+
+def _usd_number(micro: int):
+    """Micro-USD as an exact JSON number, at most six decimal places."""
+    value = Decimal(int(micro)) / MICRO_USD
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+def monthly_billing(month: str, tz: ZoneInfo, rows, users: dict) -> dict:
+    """Each user's positive cost per day of `month` in `tz`, ordered for reconciliation.
+
+    `rows`: hourly rollup rows covering the month; `users`: user ID -> username, email, name and
+    enterprise_ids. Users and days without cost are left out; totals are sums of exact micro-USD.
+    """
+    days = defaultdict(lambda: defaultdict(int))
+    for row in rows:
+        cost = int(row.cost or 0)
+        if cost <= 0:
+            continue
+        day = dt.datetime.fromtimestamp(row.hour, tz).strftime('%Y-%m-%d')
+        # In a zone that is not a whole hour off UTC, the first hour starts in the month before.
+        if day.startswith(month + '-'):
+            days[row.user_id][day] += cost
+    totals = {user_id: sum(values.values()) for user_id, values in days.items()}
+    dates = sorted({day for values in days.values() for day in values})
+    blank = {'username': '', 'email': '', 'name': '', 'enterprise_ids': []}
+    return {
+        'month': month,
+        'currency': 'USD',
+        'start_date': dates[0] if dates else '',
+        'end_date': dates[-1] if dates else '',
+        'total_cost': _usd_number(sum(totals.values())),
+        'users': [
+            {
+                'user_id': user_id,
+                **blank,
+                **users.get(user_id, {}),
+                'total_cost': _usd_number(totals[user_id]),
+                'daily': [{'date': day, 'cost': _usd_number(cost)} for day, cost in sorted(days[user_id].items())],
+            }
+            for user_id in sorted(totals, key=lambda user_id: (-totals[user_id], user_id))
+        ],
+    }

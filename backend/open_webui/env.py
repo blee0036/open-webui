@@ -893,6 +893,10 @@ except ValueError:
     MODEL_REQUEST_RETRIES = 3
 # Built-in reasoning effort menu for known reasoning model families (utils/reasoning_presets.py).
 ENABLE_REASONING_PRESETS = os.getenv('ENABLE_REASONING_PRESETS', 'True').lower() == 'true'
+# Monthly billing API (GET /api/v1/team/admin/usage/monthly-billing): the time zone its months and
+# days use, and an optional key for finance systems that can read that endpoint and nothing else.
+TEAM_BILLING_TIMEZONE = os.getenv('TEAM_BILLING_TIMEZONE', '').strip() or 'Asia/Shanghai'
+TEAM_BILLING_API_KEY = os.getenv('TEAM_BILLING_API_KEY', '').strip()
 BYPASS_RETRIEVAL_ACCESS_CONTROL = os.getenv('BYPASS_RETRIEVAL_ACCESS_CONTROL', 'False').lower() == 'true'
 # Second web search engine tried when the configured one fails or finds nothing (e.g. 'searxng').
 WEB_SEARCH_FALLBACK_ENGINE = os.getenv('WEB_SEARCH_FALLBACK_ENGINE', '').strip().lower()

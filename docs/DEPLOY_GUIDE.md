@@ -110,6 +110,8 @@ openssl rand -hex 32
 | `SANDBOX_DISK_SCAN_SECONDS`  | 多久统计一次沙盒家目录占用（用于套餐里的沙盒存储上限），默认 `300` 秒         |
 | `SANDBOX_SUBNET_POOL`        | 沙盒网络用的地址段，默认 `10.213.0.0/16`。见下方说明                          |
 | `TEAM_IMAGE_TAG`             | 镜像版本，默认 `latest`。正式环境建议固定为 `sha-<提交号>` 或 `vX.Y.Z`        |
+| `TEAM_BILLING_API_KEY`       | 一般留空。财务系统读取按月账单用的专用密钥，见 [5.4](#billing-api)            |
+| `TEAM_BILLING_TIMEZONE`      | 按月账单按哪个时区分月、分日，默认 `Asia/Shanghai`                            |
 
 其余配置项保持默认即可：
 
@@ -381,6 +383,20 @@ New-API 那边还要注意两点：没配价格的模型不会出现在列表里
 2. 新建一个计量方式为 **按 Token 金额（美元）** 的套餐，基础额度直接填美元金额（例如 `20` 表示每周期 20 美元），分配给用户。
 
 使用按金额计费的套餐时，每个会被调用的模型都必须有价格，没有价格的模型会拒绝请求。免费模型的价格填 `0`。价格表达式的写法见[套餐与价格](TEAM_WORKSPACES.md#quota-pricing)。
+
+<a id="billing-api"></a>
+
+### 5.4 对接财务系统（按月账单 API）
+
+财务系统、成本分摊脚本可以按自然月拉取每位成员每天的美元花销：`GET /api/v1/team/admin/usage/monthly-billing?month=2026-12`。返回格式与 sub2api 的按月账单接口相同。
+
+给外部系统用时，建议生成一个只能读这个接口的专用密钥，不要把管理员的 API 密钥交出去：
+
+1. 运行 `openssl rand -hex 32`，把输出填进环境文件的 `TEAM_BILLING_API_KEY`。
+2. 重启服务：`docker compose --env-file .env.team -f docker-compose.team.yaml up -d open-webui`。
+3. 财务系统请求时带上请求头 `x-api-key: <这个值>`。
+
+日期按 `TEAM_BILLING_TIMEZONE`（默认 `Asia/Shanghai`）划分。字段、统计口径和错误码见 [按月账单 API 文档](ADMIN_MONTHLY_BILLING_API.md)。
 
 <a id="sso"></a>
 

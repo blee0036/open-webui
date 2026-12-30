@@ -1,11 +1,17 @@
 """Package administration and the signed-in user's quota view."""
 
+import hmac
+import logging
+import re
 import time
 import uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from open_webui.env import WEBUI_NAME
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials
+from open_webui.constants import ERROR_MESSAGES
+from open_webui.env import CUSTOM_API_KEY_HEADER, TEAM_BILLING_API_KEY, TEAM_BILLING_TIMEZONE, WEBUI_NAME
 from open_webui.internal.db import get_async_db
 from open_webui.utils import quota_sync, quota_usage
 from open_webui.models.config import Config
@@ -18,7 +24,7 @@ from open_webui.models.team import (
     QuotaPlan,
 )
 from open_webui.models.users import User
-from open_webui.utils.auth import get_admin_user, get_verified_user
+from open_webui.utils.auth import bearer_security, get_admin_user, get_current_user, get_verified_user
 from open_webui.utils.quota_models import get_billed_models
 from open_webui.utils.quota_periods import validate_reset
 from open_webui.utils.quota_pricing import (
@@ -33,7 +39,19 @@ from open_webui.utils.storage_quota import file_usage, sandbox_disk, schedule_sa
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import and_, func, or_, select, update
 
+log = logging.getLogger(__name__)
+
 router = APIRouter()
+
+try:
+    BILLING_ZONE = ZoneInfo(TEAM_BILLING_TIMEZONE)
+except (ZoneInfoNotFoundError, ValueError):
+    raise RuntimeError(f'TEAM_BILLING_TIMEZONE is not a known time zone: {TEAM_BILLING_TIMEZONE!r}') from None
+if TEAM_BILLING_API_KEY and len(TEAM_BILLING_API_KEY) < 32:
+    raise RuntimeError(
+        'TEAM_BILLING_API_KEY must be at least 32 characters, such as the output of openssl rand -hex 32'
+    )
+BILLING_MONTH = re.compile(r'\d{4}-(0[1-9]|1[0-2])')
 
 
 class AdjustmentForm(BaseModel):
@@ -650,8 +668,8 @@ def _range(start: int | None, end: int | None):
     return start, end
 
 
-async def _orgs(db, ids=None):
-    """Enterprise (SSO connect) IDs per user, joined: SSO members often have no email."""
+async def _org_lists(db, ids=None):
+    """Enterprise (SSO connect) IDs per user, sorted: SSO members often have no email."""
     stmt = select(EnterpriseIdentity.user_id, EnterpriseIdentity.connection_id).distinct()
     if ids is not None:
         if not ids:
@@ -660,7 +678,11 @@ async def _orgs(db, ids=None):
     found = {}
     for user_id, connection_id in (await db.execute(stmt)).all():
         found.setdefault(user_id, []).append(connection_id)
-    return {user_id: '、'.join(sorted(values)) for user_id, values in found.items()}
+    return {user_id: sorted(values) for user_id, values in found.items()}
+
+
+async def _orgs(db, ids=None):
+    return {user_id: '、'.join(values) for user_id, values in (await _org_lists(db, ids)).items()}
 
 
 async def _names(db, ids):
@@ -789,3 +811,80 @@ async def admin_usage_report(
         media_type='text/markdown; charset=utf-8',
         headers={'Content-Disposition': f'attachment; filename="usage_report_{month}.md"'},
     )
+
+
+SSO_EMAIL_DOMAIN = '@sso.identity.invalid'
+
+
+async def _billing_users(db, ids):
+    """Who each billed user is. Deleted accounts are left out and keep only their ID."""
+    if not ids:
+        return {}
+    stmt = select(User.id, User.username, User.email, User.name, User.info).where(User.id.in_(list(ids)))
+    orgs = await _org_lists(db, ids)
+    people = {}
+    for row in (await db.execute(stmt)).all():
+        # SSO accounts sign in with an internal address; the work email, if shared, is in info.
+        email = ((row.info or {}).get('enterprise_email') or '') if isinstance(row.info, dict) else ''
+        if not email and not (row.email or '').endswith(SSO_EMAIL_DOMAIN):
+            email = row.email or ''
+        people[row.id] = {
+            'username': row.username or '',
+            'email': email,
+            'name': row.name or '',
+            'enterprise_ids': orgs.get(row.id, []),
+        }
+    return people
+
+
+def _billing_error(status_code: int, message: str, reason: str | None = None):
+    return JSONResponse(
+        {'code': status_code, 'message': message, **({'reason': reason} if reason else {})},
+        status_code=status_code,
+    )
+
+
+def _is_billing_key(request: Request, auth_token: HTTPAuthorizationCredentials | None) -> bool:
+    if not TEAM_BILLING_API_KEY:
+        return False
+    expected = TEAM_BILLING_API_KEY.encode()
+    supplied = (request.headers.get(CUSTOM_API_KEY_HEADER), auth_token.credentials if auth_token else None)
+    return any(value and hmac.compare_digest(value.encode(), expected) for value in supplied)
+
+
+@router.get('/admin/usage/monthly-billing')
+async def admin_monthly_billing(
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    month: str | None = None,
+    auth_token: HTTPAuthorizationCredentials | None = Depends(bearer_security),
+):
+    """Each member's cost per day of a month, in the shape of sub2api's monthly billing API.
+
+    For admins (session or API key) and for TEAM_BILLING_API_KEY, which can read nothing else.
+    See docs/ADMIN_MONTHLY_BILLING_API.md.
+    """
+    if not _is_billing_key(request, auth_token):
+        try:
+            user = await get_current_user(request, response, background_tasks, auth_token)
+        except HTTPException as error:
+            reason = {401: 'UNAUTHORIZED', 403: 'FORBIDDEN'}.get(error.status_code)
+            return _billing_error(error.status_code, str(error.detail), reason)
+        if user.role != 'admin':
+            return _billing_error(403, ERROR_MESSAGES.ACCESS_PROHIBITED, 'FORBIDDEN')
+
+    if not month:
+        return _billing_error(400, 'month is required, use YYYY-MM')
+    if not BILLING_MONTH.fullmatch(month):
+        return _billing_error(400, 'Invalid month format, use YYYY-MM', 'INVALID_MONTH')
+
+    try:
+        start, end = quota_usage.month_bounds(month, BILLING_ZONE)
+        async with get_async_db() as db:
+            rows = await quota_usage.hourly_rows(db, int(start.timestamp()), int(end.timestamp()))
+            users = await _billing_users(db, {row.user_id for row in rows if (row.cost or 0) > 0})
+    except Exception:
+        log.exception('Monthly billing for %s failed', month)
+        return _billing_error(500, 'Failed to read usage records')
+    return {'code': 0, 'message': 'success', 'data': quota_usage.monthly_billing(month, BILLING_ZONE, rows, users)}

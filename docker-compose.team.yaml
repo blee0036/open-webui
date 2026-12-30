@@ -60,6 +60,9 @@ services:
       WEB_SEARCH_FALLBACK_ENGINE: searxng
       SEARXNG_QUERY_URL: http://searxng:8080/search?q=<query>&format=json
       PERSONAL_MCP_ALLOWED_PRIVATE_ORIGINS: ${PERSONAL_MCP_ALLOWED_PRIVATE_ORIGINS:-}
+      # Monthly billing API (docs/ADMIN_MONTHLY_BILLING_API.md). An empty key leaves it to admins.
+      TEAM_BILLING_API_KEY: ${TEAM_BILLING_API_KEY:-}
+      TEAM_BILLING_TIMEZONE: ${TEAM_BILLING_TIMEZONE:-Asia/Shanghai}
     volumes:
       - team-data:/app/backend/data
     ports:
